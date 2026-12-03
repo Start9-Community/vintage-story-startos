@@ -9,11 +9,11 @@ export const initializeService = sdk.setupOnInit(async (effects, kind) => {
 
   if (kind !== 'install') return
 
-  // The world's name and seed are fixed when the world is first generated,
-  // which happens on the first start — so ask before that start.
+  // The first world's name, seed and play style are fixed when it is
+  // generated, on the first start — so ask before that start.
   await sdk.action.createOwnTask(effects, configureServer, 'critical', {
     reason: i18n(
-      'Choose your server and world settings before the world is generated on first start',
+      'Choose your server settings, your account and the first world before it is generated on first start',
     ),
   })
 })

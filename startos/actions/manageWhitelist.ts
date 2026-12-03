@@ -2,6 +2,7 @@ import { storeJson } from '../fileModels/store.json'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import {
+  actionMessage,
   playerNamePattern,
   readWhitelistedPlayers,
   sameName,
@@ -120,6 +121,13 @@ export const manageWhitelist = sdk.Action.withInput(
         },
       }
     }
-    return null
+    return actionMessage(
+      i18n('Whitelist Saved'),
+      input.enabled
+        ? i18n('Only the players listed can join.')
+        : i18n(
+            'The whitelist is off: anyone with the address (and the password, if set) can join.',
+          ),
+    )
   },
 )

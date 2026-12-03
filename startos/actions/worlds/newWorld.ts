@@ -43,7 +43,7 @@ const inputSpec = InputSpec.of({
   rulesJson: Value.textarea({
     name: i18n('Rules (JSON, optional)'),
     description: i18n(
-      'Advanced. A document from Export Game Rules or Game Rules (JSON) to start this world with; its "playStyle", if any, replaces the one above. Creation-only rules (size, climate, terrain…) can be set here.',
+      'Advanced. A document copied from Game Rules (JSON) to start this world with; its "playStyle", if any, replaces the one above. Creation-only rules (size, climate, terrain…) can be set here.',
     ),
     required: false,
     default: null,

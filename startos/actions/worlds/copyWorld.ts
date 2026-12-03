@@ -45,17 +45,19 @@ const stamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ')
 /**
  * Copies a world (startos/worlds.ts `copyWorld`): the running one through the
  * game's own `/genbackup`, any other as a plain file copy. A copy kept on the
- * server becomes a world of its own named "<name> (backup <date>)", with the
- * same settings as the original; restoring it is Switch World.
+ * server becomes a world of its own named "<name> (copy <date>)", with the
+ * same settings as the original; going back to it is Switch World.
  *
  * StartOS backups already include every world; this is for quick, named
  * snapshots — before a risky build, say — and for taking a world home.
  */
-export const backupWorld = sdk.Action.withInput(
-  'backup-world',
+export const copyWorldAction = sdk.Action.withInput(
+  'copy-world',
   async () => ({
-    name: i18n('Back Up World'),
-    description: i18n('Save a copy of a world on the server, or download it'),
+    name: i18n('Copy World'),
+    description: i18n(
+      'Save a copy of a world on the server, or download it. This is not a StartOS backup: StartOS backups already include every world.',
+    ),
     warning: null,
     allowedStatuses: 'any',
     group: i18n('Worlds'),
@@ -74,7 +76,7 @@ export const backupWorld = sdk.Action.withInput(
     }
     await ensureScratchDirs()
     const keep = input.destination !== 'download'
-    const name = `${source.name} (${i18n('backup')} ${stamp()})`
+    const name = `${source.name} (${i18n('copy')} ${stamp()})`
     const copyId = keep ? await newWorldId(name) : null
     const copyPath = copyId
       ? worldSubpath(copyId)
@@ -84,7 +86,7 @@ export const backupWorld = sdk.Action.withInput(
       return actionError(
         i18n('Copy Failed'),
         i18n(
-          'The game did not finish its backup of the running world. Check the logs, or stop the service and try again.',
+          'The game did not finish copying the running world. Check the logs, or stop the service and try again.',
         ),
       )
     }

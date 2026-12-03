@@ -142,6 +142,8 @@ export const saveGameRules = async (
   effects: T.Effects,
   requestedStyle: PlayStyle,
   values: RuleValues,
+  // Stored with the rules in one write, so a change restarts the server once.
+  passTimeWhenEmpty?: boolean,
 ) => {
   const store = await storeJson.read().once()
   if (!store) throw new Error(i18n('store.json not found'))
@@ -164,7 +166,7 @@ export const saveGameRules = async (
           version: '1' as const,
           title: i18n('Server Not Reachable'),
           message: i18n(
-            'The world already exists, so its rules can only be changed while the game server is running. Start the service and try again.',
+            'The world already exists, so its rules can only be changed once the game server is running. Start the service, wait until it has finished starting, then try again.',
           ),
           result: null,
         }
@@ -174,6 +176,11 @@ export const saveGameRules = async (
 
   await storeJson.write(effects, {
     ...store,
+    performance: {
+      ...store.performance,
+      passTimeWhenEmpty:
+        passTimeWhenEmpty ?? store.performance.passTimeWhenEmpty,
+    },
     worlds: {
       ...store.worlds,
       [id]: { ...world, game: { ...world.game, playStyle: style, rules } },
@@ -199,7 +206,7 @@ export const rulesDocuments = async () => {
 
 /**
  * Parses and checks a rules document: `{ "playStyle": …, "rules": { … } }`,
- * as written by Game Rules (JSON), Export Game Rules, or by hand. Every key and
+ * as shown by Game Rules (JSON), or written by hand. Every key and
  * value is checked against the game's catalog; on any problem nothing is
  * returned but an action result listing every problem.
  */

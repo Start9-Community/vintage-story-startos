@@ -5,7 +5,7 @@
 #
 # The server targets .NET 10 (see `tfm` in VintagestoryServer.runtimeconfig.json
 # inside the archive) and needs only the base runtime, not ASP.NET.
-FROM mcr.microsoft.com/dotnet/runtime:10.0.11-noble
+FROM mcr.microsoft.com/dotnet/runtime:10.0.15-noble
 
 # curl and jq query the release API and download the server; ca-certificates
 # lets curl verify Anego's HTTPS certificates.

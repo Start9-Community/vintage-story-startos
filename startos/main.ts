@@ -11,9 +11,11 @@ import { worldCreationConfig } from './gameRules'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
 import {
+  applyOwnerAccount,
   dataMount,
   gameFilesHealth,
   gamePort,
+  gameReady,
   serverArgs,
   serverSubpath,
   wantedGameVersion,
@@ -88,6 +90,7 @@ export const applyServerConfig = async (
  * waiting for the one named in its `requires`:
  *
  *   install-server → generate-config → apply-config → chown → vintage-story (the game)
+ *   → apply-owner (once the world is loaded)
  *
  * The first four are oneshots: they run to completion on every start, so each
  * is written to be safe to repeat. A "Game Files" health check shows what
@@ -208,18 +211,42 @@ export const main = sdk.setupMain(async ({ effects }) => {
           command: ['start-vintagestory', ...serverArgs(settings.performance)],
           sigtermTimeout: shutdownTimeout,
         },
-        // Healthy once the game port is listening, which the game does only
-        // after the world is loaded or generated.
+        // The game opens its port while still loading the world, so healthy
+        // only once it also reports the world loaded.
         ready: {
           display: i18n('Game Server'),
-          fn: () =>
-            sdk.healthCheck.checkPortListening(effects, gamePort, {
-              successMessage: i18n('The game server is accepting players'),
-              errorMessage: i18n('The game server is not listening yet'),
-            }),
+          fn: async () => {
+            const listening = await sdk.healthCheck.checkPortListening(
+              effects,
+              gamePort,
+              {
+                successMessage: i18n('The game server is accepting players'),
+                errorMessage: i18n('The game server is not listening yet'),
+              },
+            )
+            if (listening.result !== 'success' || (await gameReady())) {
+              return listening
+            }
+            return {
+              result: 'loading' as const,
+              message: i18n('The game server is loading the world'),
+            }
+          },
           gracePeriod: firstStartGracePeriod,
         },
         requires: ['chown'],
+      })
+      // Whitelists the account named in Configure Server and makes it admin,
+      // once per name; it needs the loaded game to resolve the name.
+      .addOneshot('apply-owner', {
+        subcontainer: null,
+        exec: {
+          fn: async () => {
+            await applyOwnerAccount(effects)
+            return null
+          },
+        },
+        requires: ['vintage-story'],
       })
   )
 })

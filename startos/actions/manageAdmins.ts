@@ -2,6 +2,7 @@ import { serverConfigJson } from '../fileModels/serverconfig.json'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import {
+  actionMessage,
   fallbackRoleCode,
   playerNamePattern,
   readAdmins,
@@ -69,7 +70,11 @@ export const manageAdmins = sdk.Action.withInput(
       (name) => !desired.some((d) => sameName(d, name)),
     )
 
-    if (!toAdd.length && !toRemove.length) return null
+    const saved = actionMessage(
+      i18n('Admins Saved'),
+      i18n('The players listed have admin rights in game.'),
+    )
+    if (!toAdd.length && !toRemove.length) return saved
 
     const sent = await sendConsoleCommands([
       ...toAdd.map((name) => `/op ${name}`),
@@ -107,6 +112,6 @@ export const manageAdmins = sdk.Action.withInput(
         },
       }
     }
-    return null
+    return saved
   },
 )

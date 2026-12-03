@@ -14,7 +14,6 @@ A dedicated server for [Vintage Story](https://www.vintagestory.at/), the surviv
 ## Table of Contents
 
 - [Image and Container Runtime](#image-and-container-runtime)
-- [Game Server Download and Updates](#game-server-download-and-updates)
 - [Volume and Data Layout](#volume-and-data-layout)
 - [File Models](#file-models)
 - [Dependencies](#dependencies)
@@ -41,7 +40,9 @@ There is no upstream Docker image; the package builds its own from `Dockerfile`.
 
 `start-vintagestory` creates the named pipe `/data/start9/console`, feeds it to the server's standard input, and runs `dotnet VintagestoryServer.dll --dataPath /data` from `/data/start9/server/current`. On `SIGTERM` it writes `/stop` into the pipe, so the game saves the world and exits on its own, then removes the pipe.
 
-## Game Server Download and Updates
+One subcontainer: **`vintage-story-sub`** — it runs the oneshots and the game server. Attach with `start-cli package attach vintage-story -n vintage-story-sub -- <cmd>`.
+
+### Game Server Download and Updates
 
 **Game Version** in **Configure Server** decides which release runs:
 
@@ -65,8 +66,6 @@ If any step fails while a server is installed (no internet, unknown release, fai
 
 The world-rule catalog (`startos/worldConfigCatalog.ts`) is generated from one release, the one named in the package version. A newer game may add rules the package's Game Rules forms do not offer yet; they keep their default values and can still be set with **Run Console Command** (`/worldconfig`).
 
-One subcontainer: **`vintage-story-sub`** — it runs the oneshots and the game server. Attach with `start-cli package attach vintage-story -n vintage-story-sub -- <cmd>`.
-
 ## Volume and Data Layout
 
 Everything lives in the one volume, mounted at the server's data path.
@@ -80,7 +79,7 @@ Package-owned files inside it:
 - `start9/server/` — the downloaded game server: `<version>/` (the unpacked release), `current` (a link to the one to run), `status` (what the download step is doing, read by the **Game Files** health check), and `download.tar.gz` while a download runs. Not backed up.
 - `start9/store.json` — the settings StartOS actions write (see [File Models](#file-models)).
 - `start9/console` — the console pipe; exists only while the server runs.
-- `start9/exports/` — files being handed to the browser (**Back Up World** downloads, **Export Game Rules**); StartOS deletes each one once delivered.
+- `start9/exports/` — files being handed to the browser (**Copy World** downloads); StartOS deletes each one once delivered.
 - `start9/uploads/` — files arriving from the browser (**Import World**, a rules file for **Game Rules (JSON)**); each is checked, then moved into place or deleted.
 
 **Worlds.** Each world is one SQLite file, `Saves/<id>.vcdbs`, where `<id>` is a lower-case, dash-separated name the package derives from the world's display name (`default` for the first world, the game's own default file name). The server runs exactly one, the **active world**: the package points `WorldConfig.SaveFileLocation` at `Saves/<activeWorld>.vcdbs`. While the server runs, the game also keeps `<file>-wal` and `<file>-shm` journal files next to the active world; a clean stop folds them back in. A `Saves/*.vcdbs` file copied in by hand appears in the world list too.
@@ -97,14 +96,13 @@ The package keeps its own settings in `store.json` and copies them into the game
 
 - `server` (name, description, welcome message, password, max players, PvP) — written by **Configure Server**;
 - `whitelistEnabled` — written by **Manage Whitelist**; `true` until then, matching the game's own default;
-- `performance` (`viewDistance`, `reducedThreads`, `passTimeWhenEmpty`) — written by **Performance**;
+- `owner` — `{ name, pending }`: the account named in **Configure Server**'s _Your Account Name_. `pending` is set when the name changes and cleared once the game lists that name as whitelisted and admin (see [Installation and First-Run Flow](#installation-and-first-run-flow));
+- `performance` (`viewDistance`, `reducedThreads`, `passTimeWhenEmpty`) — `viewDistance` and `reducedThreads` written by **Performance**, `passTimeWhenEmpty` by **Game Rules**;
 - `gameVersion` — `{ mode, version }`, `mode` being `package` (the default), `latest` or `pinned` (with `version`); written by **Configure Server**. Passed to `install-vintagestory` as a version or `latest`;
 - `activeWorld` — the id of the world the server runs; written by **Switch World**, and by **New World** / **Import World** with _Play It Now_;
 - `worlds` — one entry per world id: `name`, `seed`, `game` (`playStyle`, and `rules`: only the world rules that differ from the play style's own values) and `rulesKnown`. The active world's `name` and `seed` are written by **Configure Server** (only before that world exists), its `game` by **Game Rules** and **Game Rules (JSON)**; other entries by the Worlds actions. `rulesKnown` is `false` for a world the package did not create (imported, or found on disk): its real seed and rules live in the file and the package does not claim to know them.
 
 `main` watches `server`, `performance`, `gameVersion`, `activeWorld` and the active world's entry, so a change to any of them restarts the game; a change to `whitelistEnabled` or to another world's entry does not.
-
-Earlier releases of the package kept one world: `server.worldName`, `server.seed` and a top-level `game`. The migration in `startos/versions/current.ts` moves them into `worlds.default` and sets `activeWorld` to `default`; the world file, already `Saves/default.vcdbs`, is not touched, and every other key (including `whitelistEnabled`) is kept as it was.
 
 **`startos/worldConfigCatalog.ts`** is not a file on the volume but the package's copy of the game's world-rule catalog (64 rules with their types, allowed values and defaults, plus the 5 play-style presets), generated from the official server's `Mods/VSSurvivalMod.dll` and `Mods/VSCreativeMod.dll` by `scripts/extract-world-config.py`. Every rule value the package writes or sends is validated against it.
 
@@ -150,7 +148,7 @@ Outbound, the server must reach Anego Studios' account servers: every joining pl
 
 ## Installation and First-Run Flow
 
-Install raises a critical task for **Configure Server** (see [Tasks](#tasks)), because the first world's name and seed are only read when that world is generated, on the first start. A fresh install has one world, `default`, which is active. **Game Rules**, **Game Rules (JSON)** and **Performance** can also be run before that first start; it is the only moment the play style and the creation-only rules can be chosen.
+Install raises a critical task for **Configure Server** (see [Tasks](#tasks)), because the first world's name, seed and play style (its _First World_ group) are only read when that world is generated, on the first start. A fresh install has one world, `default`, which is active. **Game Rules**, **Game Rules (JSON)** and **Performance** can also be run before that first start; it is the only moment the creation-only rules can be chosen (through **Game Rules (JSON)**).
 
 First start, in order:
 
@@ -159,40 +157,37 @@ First start, in order:
 3. `apply-config` merges the package's keys in.
 4. `chown` hands `/data` to `app`.
 5. The server generates the world and opens the port — about 20 seconds on a fast desktop CPU; slower on smaller servers.
+6. `apply-owner` (a oneshot that waits for the loaded world) sends `/whitelist add <name>` and `/op <name>` for the account named in Configure Server, when `owner.pending` is set, then re-reads the game's player files and clears `pending` once the name is in both. The name has to go through the console: the game resolves it to a player id with Anego's account server. A name the account server does not know stays pending and is tried again on each start. When Configure Server is saved on a running, loaded server, it applies the name straight away the same way.
 
-An update from an earlier release of the package (which had the server inside its image) needs no step: its first start downloads the server the same way, and the world is untouched.
-
-The whitelist is enforced from the first start and is empty — the game's own default — so nobody can join until names are added with **Manage Whitelist**, or the whitelist is turned off there. This is the one step every new server needs before its first player joins.
+The whitelist is enforced from the first start, as in the game itself. With no account named in Configure Server and none added with **Manage Whitelist**, nobody can join; turning the whitelist off in Manage Whitelist is the other way in. Because `pending` is cleared once applied, removing the account later in Manage Whitelist or Manage Admins sticks.
 
 ## Actions
 
-Fourteen actions in five groups (Setup, Worlds, Game, Players, Info). All of them are user-facing and available whether the service is running or not, except where noted.
+Thirteen actions in five groups (Setup, Worlds, Game, Players, Info). All of them are user-facing and available whether the service is running or not, except where noted.
 
-**Configure Server** — run it to change the server name, description, welcome message, password, player limit, PvP or **Game Version** (see [Game Server Download and Updates](#game-server-download-and-updates)), and, while the active world has not been generated, to choose its name and seed. Writes `store.json`; the values reach `serverconfig.json` on the next start, and saving restarts a running server (players are disconnected for the restart). Once the active world's file exists, the World Name and World Seed fields are locked (an existing world keeps its own); **New World** makes another. Safe to repeat.
+**Configure Server** — run it to change the server name, description, welcome message, password, player limit, PvP, **Game Version** (see [Game Server Download and Updates](#game-server-download-and-updates)) or _Your Account Name_, and, while the active world has not been generated, its _First World_ group: World Name, World Seed and Play Style. Writes `store.json`; the values reach `serverconfig.json` on the next start, and saving restarts a running server (players are disconnected for the restart). A changed play style drops any rule overrides stored for that world. _Your Account Name_ is applied only when it changes (see [Installation and First-Run Flow](#installation-and-first-run-flow)). Once the active world's file exists, the whole First World group is locked (an existing world keeps its own); **New World** makes another. Safe to repeat.
 
-**Switch World** — choose which world the server runs, from every world in `store.json` and every `Saves/*.vcdbs` (each listed as _name — size, last saved — play style_, or _not generated yet_). Writes `activeWorld`, which restarts a running server; `apply-config` then points the game at the chosen file, and a world not generated yet is generated on that start. A file found on disk without an entry gets one with `rulesKnown: false`. Every other world is left as it is. Choosing the active world does nothing.
+**Switch World** — choose which world the server runs, from every world in `store.json` and every `Saves/*.vcdbs` (each listed as _name — size, last saved — play style_, or _not generated yet_). Writes `activeWorld`, which restarts a running server; `apply-config` then points the game at the chosen file, and a world not generated yet is generated on that start. A file found on disk without an entry gets one with `rulesKnown: false`. Every other world is left as it is. Answers "World Switched". Choosing the active world does nothing.
 
 **New World** — add a world with its own name, optional seed (empty = random), play style and, optionally, a rules JSON document (the same format as **Game Rules (JSON)**, checked the same way; its `playStyle` replaces the selected one, and creation-only rules can be set here). Adds an entry to `store.json`; the world's id comes from the name, with `-2`, `-3`… added when taken. With _Play It Now_ (on by default) it also becomes the active world, which restarts a running server and generates it; otherwise it waits in the list. Nothing is generated until the server runs it.
 
-**Back Up World** — copy a generated world, kept _On the server_, _Downloaded_ as a `.vcdbs` file, or _Both_. The running world is copied by the game itself: the action sends `/genbackup`, waits (up to 10 minutes) for the game to log `Backup complete!` and its file to appear in `Backups/`, then moves that file into place; players stay connected. Any other world, or the active world while the server is stopped, is a plain file copy. A world-rule change sent with `/worldconfig` but not yet applied by a restart is not in a hot copy (observed: the copy holds the rule's previous value); **Game Rules** restarts right after sending, so this only concerns `/worldconfig` typed by hand. A copy kept on the server becomes a world of its own, _"<name> (backup <date>)"_, with the original's settings, so restoring it is **Switch World**. A download-only copy is removed once delivered. Fails with "Copy Failed" when the game does not finish its backup, or when the active world still has a journal file while the game is unreachable. StartOS backups already contain every world; this is for named snapshots and for taking a world home.
+**Copy World** — copy a generated world, kept _On the server_, _Downloaded_ as a `.vcdbs` file, or _Both_. The running world is copied by the game itself: the action sends `/genbackup`, waits (up to 10 minutes) for the game to log `Backup complete!` and its file to appear in `Backups/`, then moves that file into place; players stay connected. Any other world, or the active world while the server is stopped, is a plain file copy. A world-rule change sent with `/worldconfig` but not yet applied by a restart is not in a hot copy (observed: the copy holds the rule's previous value); **Game Rules** restarts right after sending, so this only concerns `/worldconfig` typed by hand. A copy kept on the server becomes a world of its own, _"<name> (copy <date>)"_, with the original's settings, so going back to it is **Switch World**. A download-only copy is removed once delivered. Fails with "Copy Failed" when the game does not finish its copy, or when the active world still has a journal file while the game is unreachable. It is not a StartOS backup: StartOS backups already contain every world; this is for named snapshots and for taking a world home.
 
-**Import World** — upload a `.vcdbs` file (a **Back Up World** download, or a singleplayer world from the game's `Saves` folder) under a name of your choice. The file must start with the SQLite 3 header; otherwise it is deleted and the action answers "Not a World File". It is then moved to `Saves/<id>.vcdbs` and gets an entry with `rulesKnown: false`. With _Play It Now_ it becomes the active world (restarting a running server). A world from another game version, or one that needs mods this server lacks, may not load: the game's log then says why.
+**Import World** — upload a `.vcdbs` file (a **Copy World** download, or a singleplayer world from the game's `Saves` folder) under a name of your choice. The file must start with the SQLite 3 header; otherwise it is deleted and the action answers "Not a World File". It is then moved to `Saves/<id>.vcdbs` and gets an entry with `rulesKnown: false`. With _Play It Now_ (on by default) it becomes the active world (restarting a running server). A world from another game version, or one that needs mods this server lacks, may not load: the game's log then says why.
 
-**Delete World** — permanently remove a world that is not the active one: its file, its `-wal`/`-shm` files and its `store.json` entry. The active world is not offered. The confirmation field must read `DELETE`; anything else answers "Nothing Was Deleted". There is no undo except a copy made beforehand or a StartOS backup.
+**Delete World** — permanently remove a world that is not the active one: its file, its `-wal`/`-shm` files and its `store.json` entry. The active world is not offered, and the action is disabled ("There is no other world to delete.") while the active world is the only one. The confirmation field must read `DELETE`; anything else answers "Nothing Was Deleted". Answers "World Deleted". There is no undo except a copy made beforehand or a StartOS backup.
 
-**Manage Whitelist** — run it to let players in, remove them, or turn enforcement on or off. Only available while the server is running: it writes `/whitelist add|remove <name>` and `/serverconfig whitelistmode on|off` into the console pipe (about 2 seconds per command, no restart), stores the on/off choice in `store.json`, then re-reads `Playerdata/playerswhitelisted.json`. Names the account server does not know are reported back as not added. Safe to repeat; an unchanged list sends only the mode command.
+**Manage Whitelist** — run it to let players in, remove them, or turn enforcement on or off. Only available while the server is running: it writes `/whitelist add|remove <name>` and `/serverconfig whitelistmode on|off` into the console pipe (about 2 seconds per command, no restart), stores the on/off choice in `store.json`, then re-reads `Playerdata/playerswhitelisted.json`. Names the account server does not know are reported back as not added; otherwise it answers "Whitelist Saved". Safe to repeat; an unchanged list sends only the mode command.
 
-**Manage Admins** — run it to give or remove admin rights in game. Only available while the server is running: it sends `/op <name>` for new admins and `/player <name> role <DefaultRoleCode>` for removed ones, then re-reads `Playerdata/playerdata.json` and reports names that were not promoted. No restart. Safe to repeat; an unchanged list sends nothing.
+**Manage Admins** — run it to give or remove admin rights in game. Only available while the server is running: it sends `/op <name>` for new admins and `/player <name> role <DefaultRoleCode>` for removed ones, then re-reads `Playerdata/playerdata.json` and reports names that were not promoted; otherwise it answers "Admins Saved". No restart. Safe to repeat; an unchanged list sends nothing.
 
-**Game Rules** — run it before the first start to pick a play style (Survive and Build, Exploration, Wilderness Survival, Homo Sapiens, Creative Building) and adjust 16 everyday rules; run it later to change those rules on the existing world. Before the world exists it only writes `store.json` (a new play style drops previous overrides and starts from its own values). Once the world exists the play style is locked, the server must be running, changed rules are sent with `/worldconfig` (~0.3 s each), and the `store.json` write restarts the game so they apply (players are disconnected for the restart). Refused with "Server Not Reachable" when the world exists and the server is stopped — nothing is stored then. Safe to repeat; unchanged rules send nothing.
+**Game Rules** — 16 everyday rules of the active world, edited relative to its play style (chosen in Configure Server's First World or in New World; it has no play-style field), plus _Time Passes With No Players_ (`PassTimeWhenEmpty`, stored in `performance.passTimeWhenEmpty`). Run it before the first start to set up the first world, or later to change those rules on the existing world. Before the world exists it only writes `store.json`. Once the world exists the server must be running, changed rules are sent with `/worldconfig` (~0.3 s each), and the one `store.json` write restarts the game so they apply (players are disconnected for the restart). Refused with "Server Not Reachable" when the world exists and the server is stopped — nothing is stored then. Safe to repeat; unchanged rules send nothing.
 
 In both Game Rules forms the fields' defaults are the play style's own values, so the form's Reset button returns every rule to the play style (the form itself opens on the current values).
 
-**Game Rules (JSON)** — the same settings for all 64 rules of the active world as one JSON document `{ "playStyle": …, "rules": { … } }`, pasted into the text field or uploaded as a `.json` file (up to 1 MB; a chosen file wins over the text, and is deleted once read). The text field opens pre-filled with every rule's current value, so it is also a quick export. On save, every key and value is checked against the catalog (bool rules take `true`/`false`; dropdown rules take one of the game's values, or any number when all its values are numbers); one bad entry rejects the whole document and nothing is stored. A rule left out of `rules` returns to the play style's value. Once the world exists, a changed `playStyle` or creation-only rule (size, climate, terrain…) is refused. Otherwise it behaves like Game Rules.
+**Game Rules (JSON)** — the power-user path: every rule of the active world (64) as one JSON document `{ "playStyle": …, "rules": { … } }`, pasted into the text field or uploaded as a `.json` file (up to 1 MB; a chosen file wins over the text, and is deleted once read). The text field opens pre-filled with every rule's current value, so it is also a quick export. On save, every key and value is checked against the catalog (bool rules take `true`/`false`; dropdown rules take one of the game's values, or any number when all its values are numbers); one bad entry rejects the whole document and nothing is stored. A rule left out of `rules` returns to the play style's value. Once the world exists, a changed `playStyle` or creation-only rule (size, climate, terrain…) is refused. Otherwise it behaves like Game Rules.
 
-**Export Game Rules** — downloads the active world's rules as `vintage-story-game-rules-<world id>.json`, in exactly the format **Game Rules (JSON)** and **New World** accept. Written to `start9/exports/` and deleted by StartOS once delivered.
-
-**Performance** — view distance (`MaxChunkRadius`, 4–32, game default 12), fewer threads (`--reducedthreads`; measured 35 → 25 threads, same memory), and whether time passes with nobody online. Writes `store.json`; saving restarts a running server. Lowering view distance is the first answer to repeated "Server overloaded" warnings during play (one or two right after start, while spawn chunks load, are normal).
+**Performance** — view distance (`MaxChunkRadius`, 4–32, game default 12) and fewer threads (`--reducedthreads`; measured 35 → 25 threads, same memory). Writes `store.json`; saving restarts a running server. Lowering view distance is the first answer to repeated "Server overloaded" warnings during play (one or two right after start, while spawn chunks load, are normal).
 
 **Run Console Command** — types one command into the game console and returns what the game logged in reply (read from `Logs/server-main.log`, markup stripped). Only while running. One line starting with `/`; `/stop` is refused (use the service's Stop, which saves the same way). Commands run with full server rights and are not reversible except from a backup.
 
@@ -212,14 +207,14 @@ While it is raised the service cannot start. It never returns after it is cleare
 
 Two checks.
 
-| Check           | Probes                                                      | Grace period |
-| --------------- | ----------------------------------------------------------- | ------------ |
-| **Game Files**  | the `start9/server/status` line written by `install-server` | 10 seconds   |
-| **Game Server** | a TCP listener on port 42420 (`/proc/net`)                  | 5 minutes    |
+| Check           | Probes                                                                                                    | Grace period |
+| --------------- | --------------------------------------------------------------------------------------------------------- | ------------ |
+| **Game Files**  | the `start9/server/status` line written by `install-server`                                               | 10 seconds   |
+| **Game Server** | a listener on port 42420 (`/proc/net`) and the game's `Dedicated Server now running` line in its main log | 5 minutes    |
 
 **Game Files** shows from the start of the service: _checking_, then _downloading <version> — <percent> (<MB> / <MB>)_ and _installing <version>_ while a download runs (as loading), then _Vintage Story <version>_ (success). A success can carry a note when the chosen release could not be installed (no connection, unknown release, failed or mismatched download, a release needing a package update, or an older release than the installed one); the installed release still runs in each case. It fails only when no server is installed and none could be downloaded; the message names the cause.
 
-**Game Server**: the port opens only after the world is loaded or generated, so a first start or a large world shows "starting" for a while. Failing after the grace period means the server exited or is stuck loading: read the service logs, which carry the game's own log lines — a `[Server Fatal]` line names the cause (for example a broken `serverconfig.json` edited by hand, or a mod that fails to load).
+**Game Server**: the game opens its port while it is still loading or generating the world, so the check waits for both the port and the log line saying the world is loaded; until then it shows _The game server is loading the world_, which on a first start or a large world lasts a while. The actions that talk to the console (Game Rules, Manage Whitelist, Manage Admins, Run Console Command, a hot Copy World, and the account from Configure Server) wait for that line too and report the server as not reachable before it: a `/stop` sent while the world is still loading exits without saving, so a rule change sent then would be lost. Failing after the grace period means the server exited or is stuck loading: read the service logs, which carry the game's own log lines — a `[Server Fatal]` line names the cause (for example a broken `serverconfig.json` edited by hand, or a mod that fails to load).
 
 ## Backups and Restore
 
@@ -244,7 +239,6 @@ StartOS stops the service before a backup; the stop sends `/stop`, so the game w
 ```yaml
 package_id: vintage-story
 image: built from ./Dockerfile (mcr.microsoft.com/dotnet/runtime; no game files)
-game_server: downloaded on start into /data/start9/server (install-vintagestory, the package's tested release by default; Configure Server can pick latest or a specific one)
 architectures: [x86_64]
 subcontainers: [vintage-story-sub]
 volumes:
@@ -260,12 +254,11 @@ actions:
   - configure-server
   - switch-world
   - new-world
-  - backup-world
+  - copy-world
   - import-world
   - delete-world
   - game-rules
   - game-rules-json
-  - export-game-rules
   - performance
   - run-console-command
   - manage-whitelist

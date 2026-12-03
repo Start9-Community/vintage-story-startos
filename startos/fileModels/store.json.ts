@@ -86,12 +86,26 @@ const performanceSchema = z
     passTimeWhenEmpty: false,
   })
 
+/**
+ * The account named in Configure Server. `pending` is set when the name
+ * changes and cleared once the game lists it as whitelisted and admin, so a
+ * later removal through Manage Whitelist or Manage Admins is not undone.
+ */
+const ownerSchema = z
+  .looseObject({
+    name: z.string().nullable().catch(null),
+    pending: z.boolean().catch(false),
+  })
+  .catch({ name: null, pending: false })
+
 const storeSchema = z.looseObject({
   // Written by Configure Server; a change restarts the server.
   server: serverSchema,
   // Written by Manage Whitelist and applied live, without a restart. On by
   // default, as the game itself does: nobody joins until names are added.
   whitelistEnabled: z.boolean().catch(true),
+  // Written by Configure Server; applied by the `apply-owner` oneshot or live.
+  owner: ownerSchema,
   // Written by Performance; a change restarts the server.
   performance: performanceSchema,
   // Which game server release to install (assets/install-vintagestory.sh).

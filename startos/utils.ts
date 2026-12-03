@@ -1,6 +1,7 @@
 import { constants } from 'node:fs'
 import { open, readFile, readlink, stat } from 'node:fs/promises'
-import { type healthFns, z } from '@start9labs/start-sdk'
+import { type healthFns, type T, z } from '@start9labs/start-sdk'
+import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
 
@@ -34,11 +35,26 @@ const consolePath = sdk.volumes.main.subpath('start9/console')
 export const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms))
 
+// The game's main log: restarted on every launch, and every console command's
+// reply is written to it.
+const mainLogPath = sdk.volumes.main.subpath('Logs/server-main.log')
+
+/**
+ * Whether the game has finished loading its world. It opens its port while
+ * still loading, and a `/stop` before this point exits without saving, so a
+ * command sent then (a `/worldconfig` followed by a restart) is lost.
+ */
+export const gameReady = async () =>
+  (await readFile(mainLogPath, 'utf-8').catch(() => '')).includes(
+    'Dedicated Server now running',
+  )
+
 /**
  * Sends commands to the running server's console, one per line.
  *
  * The pipe is opened non-blocking so a stopped server fails fast with ENXIO
- * instead of hanging the action. Returns false when nothing is reading it.
+ * instead of hanging the action. Returns false when nothing is reading it, or
+ * when the game is still loading (see `gameReady`).
  */
 export const sendConsoleCommands = async (
   commands: string[],
@@ -46,6 +62,7 @@ export const sendConsoleCommands = async (
   // land before the next command or the caller's read-back.
   delayMs = 2_000,
 ): Promise<boolean> => {
+  if (!(await gameReady())) return false
   let handle
   try {
     handle = await open(consolePath, constants.O_WRONLY | constants.O_NONBLOCK)
@@ -105,8 +122,32 @@ export const readAdmins = async (): Promise<string[]> =>
     .map((entry) => entry.LastKnownPlayername ?? '')
     .filter((name) => name.length > 0)
 
-// The game writes every console command's reply to its main log.
-const mainLogPath = sdk.volumes.main.subpath('Logs/server-main.log')
+/**
+ * Whitelists the account named in Configure Server and makes it admin, once
+ * per name. Console commands, not a file write: the game resolves each name to
+ * its player id with Anego's account server. Leaves `pending` set when the game
+ * does not list the name afterwards, so the next start tries again.
+ */
+export const applyOwnerAccount = async (effects: T.Effects) => {
+  const owner = await storeJson.read((store) => store.owner).once()
+  if (!owner?.pending || !owner.name) return
+  const { name } = owner
+  if (!(await sendConsoleCommands([`/whitelist add ${name}`, `/op ${name}`]))) {
+    return
+  }
+  const whitelisted = (await readWhitelistedPlayers()).some((n) =>
+    sameName(n, name),
+  )
+  const admin = (await readAdmins()).some((n) => sameName(n, name))
+  const latest = await storeJson.read((store) => store.owner).once()
+  if (whitelisted && admin && latest?.name === name) {
+    await storeJson.merge(effects, { owner: { name, pending: false } })
+  } else if (!whitelisted || !admin) {
+    console.warn(
+      `Vintage Story: could not whitelist and op ${name}; trying again on the next start`,
+    )
+  }
+}
 
 /** Current size of the game's main log: an offset to read new lines from. */
 export const mainLogSize = () =>

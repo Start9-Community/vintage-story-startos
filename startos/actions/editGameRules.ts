@@ -1,3 +1,4 @@
+import { storeJson } from '../fileModels/store.json'
 import {
   effectiveRules,
   type PlayStyle,
@@ -7,8 +8,8 @@ import {
 } from '../gameRules'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { activeWorld, activeWorldExists } from '../worlds'
-import { playStyles, worldRules } from '../worldConfigCatalog'
+import { activeWorld } from '../worlds'
+import { worldRules } from '../worldConfigCatalog'
 
 const { InputSpec, Value } = sdk
 
@@ -101,24 +102,14 @@ export const playStyleNames = (): Record<PlayStyle, string> => ({
   creativebuilding: i18n('Creative Building (flat world)'),
 })
 
-/** The form is built when it opens: options and locks depend on the world. */
+/** The form is built when it opens: options depend on the world. */
 const inputSpec = async () => {
-  const worldExists = await activeWorldExists()
   const { game } = (await activeWorld()).world
   const style = playStyleOf(game)
   const current = effectiveRules(style, game.rules)
   // A field's `default` is what the form's Reset button restores: the play
   // style's own values. The current values arrive through the prefill below.
   const defaults = effectiveRules(style, {})
-
-  const playStyle = Value.select({
-    name: i18n('Play Style'),
-    description: i18n(
-      "A preset of the rules below, as in the game's Create World screen. Used only when the world is first generated; choosing one resets every rule to its values.",
-    ),
-    default: style,
-    values: playStyleNames(),
-  })
 
   const ruleFields = Object.fromEntries(
     curatedRules.map((code) => {
@@ -149,18 +140,21 @@ const inputSpec = async () => {
   ) as Record<CuratedRule, ReturnType<typeof Value.select>>
 
   return InputSpec.of({
-    playStyle: worldExists
-      ? playStyle.withDisabled(
-          i18n('The world already exists; its play style cannot change.'),
-        )
-      : playStyle,
     ...ruleFields,
+    passTimeWhenEmpty: Value.toggle({
+      name: i18n('Time Passes With No Players'),
+      description: i18n(
+        "On: days, seasons and crops keep advancing while nobody is connected. Off (the game's default): the world pauses until someone joins.",
+      ),
+      default: false,
+    }),
   })
 }
 
 /**
- * Edits the play style and the curated rules. Rules not in the form keep the
- * values they already have. See startos/gameRules.ts for how a change reaches
+ * Edits the curated rules relative to the active world's play style (set by
+ * Configure Server or New World), plus whether time passes on an empty server.
+ * Rules not in the form keep the values they already have. See startos/gameRules.ts for how a change reaches
  * the game (stored before the world exists; `/worldconfig` + restart after).
  */
 export const editGameRules = sdk.Action.withInput(
@@ -168,11 +162,9 @@ export const editGameRules = sdk.Action.withInput(
   async () => ({
     name: i18n('Game Rules'),
     description: i18n(
-      'Play style and the main gameplay rules: death, health, hunger, creatures, seasons, temporal storms, map',
+      "The main gameplay rules of the active world, starting from its play style's values: death, health, hunger, creatures, seasons, temporal storms, map, and whether time passes with no players. Once the world exists, the server must be running, and saving a change restarts it so the game applies it.",
     ),
-    warning: i18n(
-      'Once the world exists, saving a change restarts the game server so the game applies it.',
-    ),
+    warning: null,
     allowedStatuses: 'any',
     group: i18n('Game'),
     visibility: 'enabled',
@@ -182,8 +174,12 @@ export const editGameRules = sdk.Action.withInput(
     const { game } = (await activeWorld()).world
     const style = playStyleOf(game)
     const current = effectiveRules(style, game.rules)
+    const passTimeWhenEmpty =
+      (await storeJson
+        .read((store) => store.performance.passTimeWhenEmpty)
+        .once()) ?? false
     return {
-      playStyle: style,
+      passTimeWhenEmpty,
       ...Object.fromEntries(
         curatedRules.map((code) => [
           code,
@@ -197,19 +193,14 @@ export const editGameRules = sdk.Action.withInput(
   async ({ effects, input }) => {
     const values = input as Record<string, unknown>
     const { game } = (await activeWorld()).world
-    const before = playStyleOf(game)
-    const style =
-      typeof values.playStyle === 'string' && values.playStyle in playStyles
-        ? (values.playStyle as PlayStyle)
-        : before
-    // A new play style starts from its own values: drop the old overrides.
-    const keep = style === before ? game.rules : {}
-    const fromForm =
-      style === before
-        ? Object.fromEntries(
-            curatedRules.map((code) => [code, String(values[code])]),
-          )
-        : {}
-    return saveGameRules(effects, style, { ...keep, ...fromForm })
+    const fromForm = Object.fromEntries(
+      curatedRules.map((code) => [code, String(values[code])]),
+    )
+    return saveGameRules(
+      effects,
+      playStyleOf(game),
+      { ...game.rules, ...fromForm },
+      input.passTimeWhenEmpty,
+    )
   },
 )

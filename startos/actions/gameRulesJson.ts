@@ -19,8 +19,7 @@ const uploadSubpath = `${uploadsDir}/game-rules.json`
 /**
  * All 64 world rules of the active world as one JSON document, either pasted
  * into the text field or sent as a file (the file wins when both are given).
- * The text field opens on the current values, so it doubles as a quick export;
- * Export Game Rules gives the same document as a file to download.
+ * The text field opens on the current values, so it doubles as a quick export.
  *
  * Every key and value is checked against the game's own catalog before
  * anything is saved: a typo is reported, never sent to the game.
@@ -30,11 +29,9 @@ export const gameRulesJson = sdk.Action.withInput(
   async () => ({
     name: i18n('Game Rules (JSON)'),
     description: i18n(
-      'View, paste, or upload all 64 world rules at once as JSON',
+      'View, paste, or upload every world rule at once as JSON. Once the world exists, the server must be running, and saving a change restarts it so the game applies it.',
     ),
-    warning: i18n(
-      'Once the world exists, saving a change restarts the game server so the game applies it.',
-    ),
+    warning: null,
     allowedStatuses: 'any',
     group: i18n('Game'),
     visibility: 'enabled',
@@ -48,7 +45,7 @@ export const gameRulesJson = sdk.Action.withInput(
       file: Value.file({
         name: i18n('Rules File'),
         description: i18n(
-          'Optional. A .json file from Export Game Rules or written by hand. When a file is chosen, the text below is ignored.',
+          'Optional. A .json file in the format of the text below, such as a copy of it saved earlier. When a file is chosen, the text below is ignored.',
         ),
         uploadId: await sdk.prepareUpload(effects, {
           volume: 'main',

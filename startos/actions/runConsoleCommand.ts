@@ -36,11 +36,9 @@ export const runConsoleCommand = sdk.Action.withInput(
   async () => ({
     name: i18n('Run Console Command'),
     description: i18n(
-      'Send any server command to the game console and see its reply',
+      'Send any server command to the game console and see its reply. Commands run with full server rights; one that changes the world cannot be undone except by restoring a backup.',
     ),
-    warning: i18n(
-      'Commands run with full server rights. A command that changes the world cannot be undone except by restoring a backup.',
-    ),
+    warning: null,
     allowedStatuses: 'only-running',
     group: i18n('Game'),
     visibility: 'enabled',
