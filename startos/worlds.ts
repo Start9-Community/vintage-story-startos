@@ -254,15 +254,31 @@ export const deleteWorldFiles = async (id: string) => {
   }
 }
 
+// Leaves time to return before StartOS's 120-second action deadline.
+const hotCopyWaitMs = 90_000
+
+/** A hot copy cannot finish through a different StartOS run. */
 const copyRunningWorld = async (
   effects: T.Effects,
   id: string,
   destination: string,
 ): Promise<boolean> => {
+  const deadline = performance.now() + hotCopyWaitMs
+  const status = sdk.getStatus(effects)
+  const runningSince = async () => {
+    const current = await status.once()
+    return current?.desired.main === 'running' ? current.started : null
+  }
+  const started = await runningSince()
+  if (!started) return false
+  const canFinish = async () =>
+    (await runningSince()) === started && performance.now() < deadline
+
   const listBackups = () =>
     readdir(sdk.volumes.main.subpath(backupsDir)).catch(() => [] as string[])
   const before = new Set(await listBackups())
   const logOffset = await mainLogSize()
+  if (!(await canFinish())) return false
   const sent = await sendConsoleCommands(
     effects,
     ['/genbackup'],
@@ -271,14 +287,15 @@ const copyRunningWorld = async (
   )
   if (!sent) return false
 
-  for (let i = 0; i < 600; i++) {
+  while (await canFinish()) {
     await sleep(1_000)
     const made = (await listBackups()).find(
       (f) => !before.has(f) && f.startsWith(`${id}-`),
     )
     if (
       made &&
-      (await readMainLogSince(logOffset)).includes('Backup complete!')
+      (await readMainLogSince(logOffset)).includes('Backup complete!') &&
+      (await canFinish())
     ) {
       await rename(
         sdk.volumes.main.subpath(`${backupsDir}/${made}`),
