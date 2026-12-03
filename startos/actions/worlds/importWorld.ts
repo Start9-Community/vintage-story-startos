@@ -9,6 +9,7 @@ import {
   isSqliteFile,
   newWorldId,
   uploadsDir,
+  worldSelectedMessage,
   worldSubpath,
 } from '../../worlds'
 
@@ -24,7 +25,7 @@ const inputSpec = async ({ effects }: { effects: T.Effects }) => {
     file: Value.file({
       name: i18n('World File'),
       description: i18n(
-        "A .vcdbs world file: one downloaded with Back Up World, or a singleplayer world from the game's Saves folder on your computer.",
+        "A .vcdbs world file: one downloaded with Copy World, or a singleplayer world from the game's Saves folder on your computer. A world from another game version or with mods this server lacks may not load correctly; keep your original file.",
       ),
       uploadId: await sdk.prepareUpload(effects, {
         volume: 'main',
@@ -45,7 +46,7 @@ const inputSpec = async ({ effects }: { effects: T.Effects }) => {
       description: i18n(
         'On: the server switches to this world right away (restarting if it is running).',
       ),
-      default: false,
+      default: true,
     }),
   })
 }
@@ -63,9 +64,7 @@ export const importWorld = sdk.Action.withInput(
     description: i18n(
       'Upload a world file: a backup, or a singleplayer world from your computer',
     ),
-    warning: i18n(
-      'A world from another game version or with mods this server lacks may not load correctly. Keep your original file.',
-    ),
+    warning: null,
     allowedStatuses: 'any',
     group: i18n('Worlds'),
     visibility: 'enabled',
@@ -94,7 +93,7 @@ export const importWorld = sdk.Action.withInput(
     return actionMessage(
       i18n('World Imported'),
       input.switchNow
-        ? i18n('The server now runs this world.')
+        ? worldSelectedMessage()
         : i18n(
             'The world is in the list. Choose it with Switch World to play it.',
           ),

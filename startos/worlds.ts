@@ -25,14 +25,21 @@ import {
   rename,
   rm,
   stat,
+  watch,
 } from 'node:fs/promises'
+import { type T, utils } from '@start9labs/start-sdk'
+import { appliedSavePath } from './fileModels/serverconfig.json'
 import {
   defaultWorld,
+  firstWorldId,
+  type StoreSettings,
   storeJson,
   type WorldSettings,
 } from './fileModels/store.json'
+import { i18n } from './i18n'
 import { sdk } from './sdk'
 import {
+  consoleHasReader,
   dataMount,
   mainLogSize,
   readMainLogSince,
@@ -41,13 +48,14 @@ import {
 } from './utils'
 
 export const savesDir = 'Saves'
+const saveExtension = '.vcdbs'
 const backupsDir = 'Backups'
 // Package-owned scratch space for files going to or coming from the browser.
 export const exportsDir = 'start9/exports'
 export const uploadsDir = 'start9/uploads'
 
 /** Volume-relative path of a world's file. */
-export const worldSubpath = (id: string) => `${savesDir}/${id}.vcdbs`
+export const worldSubpath = (id: string) => `${savesDir}/${id}${saveExtension}`
 /** The same path as the game sees it inside its container. */
 export const worldGamePath = (id: string) => `${dataMount}/${worldSubpath(id)}`
 
@@ -59,10 +67,10 @@ const exists = (subpath: string) =>
 
 export const worldFileExistsFor = (id: string) => exists(worldSubpath(id))
 
-/** The active world's id and the package's settings for it. */
-export const activeWorld = async () => {
-  const store = await storeJson.read().once()
-  const id = store?.activeWorld ?? 'default'
+export const activeWorldIn = (
+  store: Pick<StoreSettings, 'activeWorld' | 'worlds'> | null,
+) => {
+  const id = store?.activeWorld ?? firstWorldId
   const world: WorldSettings = store?.worlds[id] ?? {
     ...defaultWorld,
     name: id,
@@ -71,9 +79,32 @@ export const activeWorld = async () => {
   return { id, world }
 }
 
-/** Whether the game has created the active world yet (it does on start). */
+const storedWorlds = storeJson.read(({ activeWorld, worlds }) => ({
+  activeWorld,
+  worlds,
+}))
+
+export const activeWorld = async () => activeWorldIn(await storedWorlds.once())
+
 export const activeWorldExists = async () =>
   worldFileExistsFor((await activeWorld()).id)
+
+export const worldSelectedMessage = () =>
+  i18n('The server is set to run this world on its next start.')
+
+const gameStopped = async (effects: T.Effects) => {
+  const status = await sdk.getStatus(effects).once()
+  return (
+    status?.desired.main === 'stopped' &&
+    status.started === null &&
+    !(await consoleHasReader())
+  )
+}
+
+/** Selecting another world does not release the applied save. */
+export const isWorldSaveInUse = async (effects: T.Effects, id: string) =>
+  (await appliedSavePath()) === worldGamePath(id) &&
+  !(await gameStopped(effects))
 
 /**
  * Turns a display name into a file-safe, unused id: lower-case letters,
@@ -104,20 +135,77 @@ export type WorldSummary = {
   settings: WorldSettings | null
 }
 
-/**
- * Every world the package knows of or finds on disk: entries in store.json
- * (including ones not generated yet) plus any Saves/*.vcdbs without one.
- */
+const savesPath = sdk.volumes.main.subpath(savesDir)
+const isSave = (name: string) => name.endsWith(saveExtension)
+const diskWorldIds = async () =>
+  (await readdir(savesPath).catch(() => []))
+    .filter(isSave)
+    .map((name) => name.slice(0, -saveExtension.length))
+
+const worldIndex = (
+  store: Pick<StoreSettings, 'activeWorld' | 'worlds'> | null,
+) => ({
+  activeId: store?.activeWorld ?? firstWorldId,
+  storedIds: Object.keys(store?.worlds ?? {}),
+})
+const allWorldIds = (
+  index: ReturnType<typeof worldIndex>,
+  diskIds: string[],
+) => [...new Set([...index.storedIds, ...diskIds])]
+
+const watchDiskWorldIds = async function* (
+  effects: T.Effects,
+  abort?: AbortSignal,
+) {
+  const lifetime = new AbortController()
+  effects.onLeaveContext(() => lifetime.abort())
+  const signal = abort
+    ? AbortSignal.any([abort, lifetime.signal])
+    : lifetime.signal
+  await mkdir(savesPath, { recursive: true })
+  const events = watch(savesPath, { persistent: false, signal })
+  const first = events.next()
+  void first.catch(() => {})
+  try {
+    yield await diskWorldIds()
+    for (let event = await first; !event.done; event = await events.next()) {
+      const { eventType, filename } = event.value
+      if (eventType === 'rename' && (filename === null || isSave(filename))) {
+        yield await diskWorldIds()
+      }
+    }
+  } catch (error) {
+    if (!signal.aborted) throw error
+  } finally {
+    await events.return?.()
+  }
+}
+
+/** Reacts to inactive worlds added or removed in the store or on disk. */
+export const hasInactiveWorld = (effects: T.Effects) => {
+  const stored = storeJson.read(worldIndex)
+  return utils.Watchable.combine(
+    effects,
+    [
+      { once: stored.once, watch: (abort) => stored.watch(effects, abort) },
+      {
+        once: diskWorldIds,
+        watch: (abort) => watchDiskWorldIds(effects, abort),
+      },
+    ] as const,
+    ([index, diskIds]) => {
+      const current = index ?? worldIndex(null)
+      return allWorldIds(current, diskIds).some((id) => id !== current.activeId)
+    },
+  ).const()
+}
+
+/** Includes worlds not yet generated and save files with no store entry. */
 export const listWorlds = async (): Promise<WorldSummary[]> => {
-  const store = await storeJson.read().once()
+  const store = await storedWorlds.once()
   const entries = store?.worlds ?? {}
-  const files = await readdir(sdk.volumes.main.subpath(savesDir)).catch(
-    () => [] as string[],
-  )
-  const onDisk = files
-    .filter((f) => f.endsWith('.vcdbs'))
-    .map((f) => f.slice(0, -'.vcdbs'.length))
-  const ids = [...new Set([...Object.keys(entries), ...onDisk])]
+  const index = worldIndex(store)
+  const ids = allWorldIds(index, await diskWorldIds())
   const worlds = await Promise.all(
     ids.map(async (id) => {
       const info = await stat(sdk.volumes.main.subpath(worldSubpath(id))).catch(
@@ -126,7 +214,7 @@ export const listWorlds = async (): Promise<WorldSummary[]> => {
       return {
         id,
         name: entries[id]?.name ?? id,
-        active: id === (store?.activeWorld ?? 'default'),
+        active: id === index.activeId,
         generated: !!info,
         sizeBytes: info?.size ?? 0,
         modified: info?.mtime ?? null,
@@ -166,16 +254,62 @@ export const deleteWorldFiles = async (id: string) => {
   }
 }
 
-/**
- * Makes a consistent copy of a world at `destSubpath` (volume-relative).
- * Returns false when the world is the running one and the game could not be
- * reached to make the copy.
- *
- * - Running world: `/genbackup`, then move the game's copy out of Backups/.
- * - Any other world, or a stopped server: a plain copy (a clean stop folds
- *   the journal into the main file, so the file alone is complete).
- */
+// Leaves time to return before StartOS's 120-second action deadline.
+const hotCopyWaitMs = 90_000
+
+/** A hot copy cannot finish through a different StartOS run. */
+const copyRunningWorld = async (
+  effects: T.Effects,
+  id: string,
+  destination: string,
+): Promise<boolean> => {
+  const deadline = performance.now() + hotCopyWaitMs
+  const status = sdk.getStatus(effects)
+  const runningSince = async () => {
+    const current = await status.once()
+    return current?.desired.main === 'running' ? current.started : null
+  }
+  const started = await runningSince()
+  if (!started) return false
+  const canFinish = async () =>
+    (await runningSince()) === started && performance.now() < deadline
+
+  const listBackups = () =>
+    readdir(sdk.volumes.main.subpath(backupsDir)).catch(() => [] as string[])
+  const before = new Set(await listBackups())
+  const logOffset = await mainLogSize()
+  if (!(await canFinish())) return false
+  const sent = await sendConsoleCommands(
+    effects,
+    ['/genbackup'],
+    0,
+    worldGamePath(id),
+  )
+  if (!sent) return false
+
+  while (await canFinish()) {
+    await sleep(1_000)
+    const made = (await listBackups()).find(
+      (f) => !before.has(f) && f.startsWith(`${id}-`),
+    )
+    if (
+      made &&
+      (await readMainLogSince(logOffset)).includes('Backup complete!') &&
+      (await canFinish())
+    ) {
+      await rename(
+        sdk.volumes.main.subpath(`${backupsDir}/${made}`),
+        destination,
+      )
+      return true
+    }
+  }
+  return false
+}
+
+/** A raw copy never omits an in-use save's journal. */
 export const copyWorld = async (
+  effects: T.Effects,
   id: string,
   destSubpath: string,
 ): Promise<boolean> => {
@@ -186,36 +320,16 @@ export const copyWorld = async (
   })
 
   if (id === activeId) {
-    const listBackups = () =>
-      readdir(sdk.volumes.main.subpath(backupsDir)).catch(() => [] as string[])
-    const before = new Set(await listBackups())
-    const logOffset = await mainLogSize()
-    if (await sendConsoleCommands(['/genbackup'], 0)) {
-      // The game logs "Backup complete!" once its copy is fully written; a
-      // large world can take a while. Only lines logged after our command count.
-      for (let i = 0; i < 600; i++) {
-        await sleep(1_000)
-        const made = (await listBackups()).find(
-          (f) => !before.has(f) && f.startsWith(`${id}-`),
-        )
-        const done = (await readMainLogSince(logOffset)).includes(
-          'Backup complete!',
-        )
-        if (made && done) {
-          await rename(
-            sdk.volumes.main.subpath(`${backupsDir}/${made}`),
-            destination,
-          )
-          return true
-        }
-      }
-      return false
+    if (!(await gameStopped(effects))) {
+      return copyRunningWorld(effects, id, destination)
     }
-    // Not running: fall through to a plain copy of the cleanly stopped file.
-    if (await exists(`${worldSubpath(id)}-wal`)) return false
+  } else if (await isWorldSaveInUse(effects, id)) {
+    return false
   }
 
-  await copyFile(sdk.volumes.main.subpath(worldSubpath(id)), destination)
+  const source = worldSubpath(id)
+  if (await exists(`${source}-wal`)) return false
+  await copyFile(sdk.volumes.main.subpath(source), destination)
   return true
 }
 

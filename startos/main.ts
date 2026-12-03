@@ -1,7 +1,6 @@
 import type { T } from '@start9labs/start-sdk'
 import { serverConfigJson, whitelistMode } from './fileModels/serverconfig.json'
 import {
-  defaultWorld,
   type PerformanceSettings,
   type ServerSettings,
   storeJson,
@@ -11,14 +10,16 @@ import { worldCreationConfig } from './gameRules'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
 import {
+  applyOwnerAccount,
   dataMount,
   gameFilesHealth,
   gamePort,
+  gameServerHealth,
   serverArgs,
   serverSubpath,
   wantedGameVersion,
 } from './utils'
-import { ensureScratchDirs, worldFileExistsFor, worldGamePath } from './worlds'
+import { activeWorldIn, worldFileExistsFor, worldGamePath } from './worlds'
 
 // First boot generates the spawn area before the port opens.
 const firstStartGracePeriod = 300_000
@@ -88,6 +89,7 @@ export const applyServerConfig = async (
  * waiting for the one named in its `requires`:
  *
  *   install-server → generate-config → apply-config → chown → vintage-story (the game)
+ *   → apply-owner (once the world is loaded)
  *
  * The first four are oneshots: they run to completion on every start, so each
  * is written to be safe to repeat. A "Game Files" health check shows what
@@ -101,17 +103,16 @@ export const main = sdk.setupMain(async ({ effects }) => {
   // (Manage Whitelist applies it live, apply-config re-reads it), and so are
   // the other worlds' entries.
   const settings = await storeJson
-    .read((store) => ({
-      server: store.server,
-      performance: store.performance,
-      gameVersion: store.gameVersion,
-      worldId: store.activeWorld,
-      world: store.worlds[store.activeWorld] ?? {
-        ...defaultWorld,
-        name: store.activeWorld,
-        rulesKnown: false,
-      },
-    }))
+    .read((store) => {
+      const { id, world } = activeWorldIn(store)
+      return {
+        server: store.server,
+        performance: store.performance,
+        gameVersion: store.gameVersion,
+        worldId: id,
+        world,
+      }
+    })
     .const(effects)
   if (!settings) {
     throw new Error(i18n('store.json not found'))
@@ -208,18 +209,22 @@ export const main = sdk.setupMain(async ({ effects }) => {
           command: ['start-vintagestory', ...serverArgs(settings.performance)],
           sigtermTimeout: shutdownTimeout,
         },
-        // Healthy once the game port is listening, which the game does only
-        // after the world is loaded or generated.
         ready: {
           display: i18n('Game Server'),
-          fn: () =>
-            sdk.healthCheck.checkPortListening(effects, gamePort, {
-              successMessage: i18n('The game server is accepting players'),
-              errorMessage: i18n('The game server is not listening yet'),
-            }),
+          fn: () => gameServerHealth(effects),
           gracePeriod: firstStartGracePeriod,
         },
         requires: ['chown'],
+      })
+      .addOneshot('apply-owner', {
+        subcontainer: null,
+        exec: {
+          fn: async () => {
+            await applyOwnerAccount(effects)
+            return null
+          },
+        },
+        requires: ['vintage-story'],
       })
   )
 })

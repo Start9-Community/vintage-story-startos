@@ -1,6 +1,8 @@
-import { constants } from 'node:fs'
+import { constants, createReadStream } from 'node:fs'
 import { open, readFile, readlink, stat } from 'node:fs/promises'
-import { type healthFns, z } from '@start9labs/start-sdk'
+import { type healthFns, type T, z } from '@start9labs/start-sdk'
+import { appliedSavePath } from './fileModels/serverconfig.json'
+import { type OwnerGrant, storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
 
@@ -34,33 +36,89 @@ const consolePath = sdk.volumes.main.subpath('start9/console')
 export const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-/**
- * Sends commands to the running server's console, one per line.
- *
- * The pipe is opened non-blocking so a stopped server fails fast with ENXIO
- * instead of hanging the action. Returns false when nothing is reading it.
- */
-export const sendConsoleCommands = async (
-  commands: string[],
-  // Name lookups go to the Vintage Story account server: give each one time to
-  // land before the next command or the caller's read-back.
-  delayMs = 2_000,
-): Promise<boolean> => {
-  let handle
+// The game's main log: restarted on every launch, and every console command's
+// reply is written to it.
+const mainLogPath = sdk.volumes.main.subpath('Logs/server-main.log')
+
+const readyMarker = 'Dedicated Server now running'
+
+const worldLoaded = async () => {
+  let overlap = ''
   try {
-    handle = await open(consolePath, constants.O_WRONLY | constants.O_NONBLOCK)
+    for await (const chunk of createReadStream(mainLogPath, {
+      encoding: 'utf-8',
+    })) {
+      const text = overlap + chunk
+      if (text.includes(readyMarker)) return true
+      overlap = text.slice(1 - readyMarker.length)
+    }
   } catch {
     return false
   }
+  return false
+}
+
+/** The game replaces its startup log before opening its listener. */
+export const gameServerHealth = async (
+  effects: T.Effects,
+): Promise<healthFns.HealthCheckResult> => {
+  const listening = await sdk.healthCheck.checkPortListening(
+    effects,
+    gamePort,
+    {
+      successMessage: i18n('The game server is accepting players'),
+      errorMessage: i18n('The game server is not listening yet'),
+    },
+  )
+  if (listening.result !== 'success' || (await worldLoaded())) return listening
+  return {
+    result: 'starting',
+    message: i18n('The game server is loading the world'),
+  }
+}
+
+const openConsole = async () => {
   try {
+    return await open(consolePath, constants.O_WRONLY | constants.O_NONBLOCK)
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException
+    if (code === 'ENOENT' || code === 'ENXIO') return null
+    throw error
+  }
+}
+
+export const consoleHasReader = async () => {
+  const handle = await openConsole()
+  if (!handle) return false
+  await handle.close()
+  return true
+}
+
+/** A supplied save path must match the launch owning the open console. */
+export const sendConsoleCommands = async (
+  effects: T.Effects,
+  commands: string[],
+  delayMs = 2_000,
+  savePath?: string,
+): Promise<boolean> => {
+  const handle = await openConsole()
+  if (!handle) return false
+  try {
+    if ((await gameServerHealth(effects)).result !== 'success') return false
+    if (savePath !== undefined && (await appliedSavePath()) !== savePath) {
+      return false
+    }
     for (const command of commands) {
       await handle.write(`${command}\n`)
       await sleep(delayMs)
     }
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EPIPE') return false
+    throw error
   } finally {
     await handle.close()
   }
-  return true
 }
 
 // The game's own player files. Read only; the game writes them itself when it
@@ -105,8 +163,78 @@ export const readAdmins = async (): Promise<string[]> =>
     .map((entry) => entry.LastKnownPlayername ?? '')
     .filter((name) => name.length > 0)
 
-// The game writes every console command's reply to its main log.
-const mainLogPath = sdk.volumes.main.subpath('Logs/server-main.log')
+const playerGrants = {
+  whitelist: {
+    command: (name: string) => `/whitelist add ${name}`,
+    read: readWhitelistedPlayers,
+  },
+  admin: { command: (name: string) => `/op ${name}`, read: readAdmins },
+} satisfies Record<
+  OwnerGrant,
+  { command: (name: string) => string; read: () => Promise<string[]> }
+>
+
+export const playerGrantCommand = (grant: OwnerGrant, name: string) =>
+  playerGrants[grant].command(name)
+
+let playerChanges = Promise.resolve()
+
+/** Orders startup grants and manual changes to the game's player files. */
+export const withPlayerChanges = <R>(change: () => Promise<R>) => {
+  const result = playerChanges.then(change)
+  playerChanges = result.then(
+    () => {},
+    () => {},
+  )
+  return result
+}
+
+export const clearOwnerGrants = async (
+  effects: T.Effects,
+  names: string[],
+  grants: OwnerGrant[],
+) => {
+  if (!names.length || !grants.length) return
+  await storeJson.update(effects, (store) => {
+    const name = store?.owner.name
+    if (!store || !name || !names.some((player) => sameName(player, name))) {
+      return null
+    }
+    const pending = store.owner.pending.filter(
+      (grant) => !grants.includes(grant),
+    )
+    if (pending.length === store.owner.pending.length) return null
+    return { ...store, owner: { ...store.owner, pending } }
+  })
+}
+
+/** The game resolves each pending account grant to an upstream player id. */
+export const applyOwnerAccount = (effects: T.Effects) =>
+  withPlayerChanges(async () => {
+    const owner = await storeJson.read((store) => store.owner).once()
+    if (!owner?.name || !owner.pending.length) return
+    const { name, pending } = owner
+    const sent = await sendConsoleCommands(
+      effects,
+      pending.map((grant) => playerGrantCommand(grant, name)),
+    )
+    if (!sent) return
+
+    const confirmed = (
+      await Promise.all(
+        pending.map(async (grant) => {
+          const players = await playerGrants[grant].read()
+          return players.some((player) => sameName(player, name)) ? grant : null
+        }),
+      )
+    ).filter((grant) => grant !== null)
+    await clearOwnerGrants(effects, [name], confirmed)
+    if (confirmed.length !== pending.length) {
+      console.warn(
+        `Vintage Story: account setup incomplete for ${name}; retrying pending grants on the next start`,
+      )
+    }
+  })
 
 /** Current size of the game's main log: an offset to read new lines from. */
 export const mainLogSize = () =>
@@ -138,15 +266,15 @@ export const readMainLogSince = async (offset: number) => {
   }
 }
 
-/**
- * Sends one command and returns what the game logged in reply. Null when the
- * server is not running.
- */
 export const runConsoleCommand = async (
+  effects: T.Effects,
   command: string,
-): Promise<string | null> => {
+  savePath?: string,
+) => {
   const before = await mainLogSize()
-  if (!(await sendConsoleCommands([command], 1_500))) return null
+  if (!(await sendConsoleCommands(effects, [command], 1_500, savePath))) {
+    return null
+  }
   return readMainLogSince(before)
 }
 
@@ -157,6 +285,22 @@ export const serverArgs = (performance: { reducedThreads: boolean }) =>
 /** Compares names case-insensitively, so "Bob" and "bob" never count as two entries. */
 export const sameName = (a: string, b: string) =>
   a.toLowerCase() === b.toLowerCase()
+
+export const missingPlayers = (names: string[], players: string[]) =>
+  names.filter((name) => !players.some((player) => sameName(player, name)))
+
+export const playerListChanges = (current: string[], input: string[]) => {
+  const desired = input
+    .map((name) => name.trim())
+    .filter(
+      (name, i, names) =>
+        name && names.findIndex((n) => sameName(n, name)) === i,
+    )
+  return {
+    toAdd: missingPlayers(desired, current),
+    toRemove: missingPlayers(current, desired),
+  }
+}
 
 /** An action result that reports a problem, with optional detail lines. */
 export const actionError = (
@@ -179,6 +323,15 @@ export const actionError = (
     : null,
 })
 
+export const unresolvedPlayers = (title: string, names: string[]) =>
+  actionError(
+    title,
+    i18n(
+      'No Vintage Story account was found for these names, or the account server could not be reached. Check the spelling and try again.',
+    ),
+    [names.join(', ')],
+  )
+
 /** An action result that only reports what happened. */
 export const actionMessage = (title: string, message: string) => ({
   version: '1' as const,
@@ -186,6 +339,14 @@ export const actionMessage = (title: string, message: string) => ({
   message,
   result: null,
 })
+
+export const consoleNotReady = () =>
+  actionMessage(
+    i18n('Server Not Reachable'),
+    i18n(
+      'The game server is not accepting console commands. Wait until it has finished starting, then try again.',
+    ),
+  )
 
 /** The installed game server release, or null before the first download. */
 export const installedGameVersion = async (): Promise<string | null> =>

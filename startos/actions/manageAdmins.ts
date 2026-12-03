@@ -2,11 +2,18 @@ import { serverConfigJson } from '../fileModels/serverconfig.json'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import {
+  actionMessage,
+  clearOwnerGrants,
+  consoleNotReady,
   fallbackRoleCode,
+  missingPlayers,
+  playerGrantCommand,
+  playerListChanges,
   playerNamePattern,
   readAdmins,
-  sameName,
   sendConsoleCommands,
+  unresolvedPlayers,
+  withPlayerChanges,
 } from '../utils'
 
 const { InputSpec, Value, List } = sdk
@@ -52,61 +59,34 @@ export const manageAdmins = sdk.Action.withInput(
   }),
   inputSpec,
   async () => ({ admins: await readAdmins() }),
-  async ({ input }) => {
-    const current = await readAdmins()
-    const desired = [
-      ...new Set(input.admins.map((name) => name.trim()).filter(Boolean)),
-    ]
-    const defaultRole =
-      (await serverConfigJson
-        .read((config) => config.DefaultRoleCode)
-        .once()) ?? fallbackRoleCode
+  async ({ effects, input }) =>
+    withPlayerChanges(async () => {
+      const current = await readAdmins()
+      const { toAdd, toRemove } = playerListChanges(current, input.admins)
+      const saved = actionMessage(
+        i18n('Admins Saved'),
+        i18n('The players listed have admin rights in game.'),
+      )
+      if (!toAdd.length && !toRemove.length) return saved
 
-    const toAdd = desired.filter(
-      (name) => !current.some((c) => sameName(c, name)),
-    )
-    const toRemove = current.filter(
-      (name) => !desired.some((d) => sameName(d, name)),
-    )
+      const defaultRole =
+        (await serverConfigJson
+          .read((config) => config.DefaultRoleCode)
+          .once()) ?? fallbackRoleCode
+      const sent = await sendConsoleCommands(effects, [
+        ...toAdd.map((name) => playerGrantCommand('admin', name)),
+        ...toRemove.map((name) => `/player ${name} role ${defaultRole}`),
+      ])
+      if (!sent) return consoleNotReady()
+      await clearOwnerGrants(effects, toRemove, ['admin'])
 
-    if (!toAdd.length && !toRemove.length) return null
-
-    const sent = await sendConsoleCommands([
-      ...toAdd.map((name) => `/op ${name}`),
-      ...toRemove.map((name) => `/player ${name} role ${defaultRole}`),
-    ])
-    if (!sent) {
-      return {
-        version: '1',
-        title: i18n('Server Not Reachable'),
-        message: i18n(
-          'The game server is not accepting console commands. Wait until it has finished starting, then try again.',
-        ),
-        result: null,
+      const rejected = missingPlayers(toAdd, await readAdmins())
+      if (rejected.length) {
+        return unresolvedPlayers(
+          i18n('Some Players Were Not Made Admin'),
+          rejected,
+        )
       }
-    }
-
-    const after = await readAdmins()
-    const rejected = toAdd.filter(
-      (name) => !after.some((a) => sameName(a, name)),
-    )
-    if (rejected.length) {
-      return {
-        version: '1',
-        title: i18n('Some Players Were Not Made Admin'),
-        message: i18n(
-          'No Vintage Story account was found for these names, or the account server could not be reached. Check the spelling and try again.',
-        ),
-        result: {
-          type: 'single',
-          value: rejected.join(', '),
-          copyable: false,
-          qr: false,
-          masked: false,
-          launchable: false,
-        },
-      }
-    }
-    return null
-  },
+      return saved
+    }),
 )

@@ -86,13 +86,25 @@ const performanceSchema = z
     passTimeWhenEmpty: false,
   })
 
+export const ownerGrantKinds = ['whitelist', 'admin'] as const
+export type OwnerGrant = (typeof ownerGrantKinds)[number]
+
+/** Retries neither a confirmed grant nor an explicitly removed grant. */
+const ownerSchema = z
+  .looseObject({
+    name: z.string().nullable().catch(null),
+    pending: z.enum(ownerGrantKinds).array().catch([]),
+  })
+  .catch({ name: null, pending: [] })
+
 const storeSchema = z.looseObject({
   // Written by Configure Server; a change restarts the server.
   server: serverSchema,
   // Written by Manage Whitelist and applied live, without a restart. On by
   // default, as the game itself does: nobody joins until names are added.
   whitelistEnabled: z.boolean().catch(true),
-  // Written by Performance; a change restarts the server.
+  // Written by Configure Server; applied by the `apply-owner` oneshot or live.
+  owner: ownerSchema,
   performance: performanceSchema,
   // Which game server release to install (assets/install-vintagestory.sh).
   // Written by Configure Server; a change restarts the server.
@@ -100,13 +112,12 @@ const storeSchema = z.looseObject({
   // The world the server runs. Written by New / Switch / Import World; a change
   // restarts the server.
   activeWorld: z.string().catch(firstWorldId),
-  // Every world the package manages, by id. The active world's entry is also
-  // written by Configure Server (name, seed) and Game Rules (game).
   worlds: z
     .record(z.string(), worldSchema)
     .catch({ [firstWorldId]: defaultWorld }),
 })
 
+export type StoreSettings = z.infer<typeof storeSchema>
 export type ServerSettings = z.infer<typeof serverSchema>
 export type GameSettings = z.infer<typeof gameSchema>
 export type WorldSettings = z.infer<typeof worldSchema>

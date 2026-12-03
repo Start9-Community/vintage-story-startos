@@ -6,7 +6,7 @@ export const manifest = setupManifest({
   title: 'Vintage Story',
   // The game server is proprietary software by Anego Studios.
   license: 'LicenseRef-Proprietary',
-  packageRepo: 'https://github.com/Strange-Tape/vintage-story-startos',
+  packageRepo: 'https://github.com/Start9-Community/vintage-story-startos',
   upstreamRepo: 'https://www.vintagestory.at/',
   marketingUrl: 'https://www.vintagestory.at/',
   donationUrl: null,

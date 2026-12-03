@@ -2,8 +2,8 @@
 
 ## Documentation
 
-- [Server Config](https://wiki.vintagestory.at/Server_Config) — the official wiki page describing every `serverconfig.json` setting.
-- [List of server commands](https://wiki.vintagestory.at/List_of_server_commands) — the chat commands admins can use in game.
+- [Server Config](https://wiki.vintagestory.at/Server_Config/*) — the official wiki page describing every `serverconfig.json` setting.
+- [List of server commands](https://wiki.vintagestory.at/List_of_server_commands/*) — the chat commands admins can use in game.
 
 ## What you get on StartOS
 
@@ -18,18 +18,17 @@ To check accounts, the server connects to Vintage Story's account servers itself
 
 ## Getting set up
 
-1. Run **Configure Server**. Choose the server name, an optional password, the player limit, and — this is the only moment it matters — the **World Name** and **World Seed** (leave the seed empty for a random world). The world is generated the first time the server starts.
-   Optionally, run **Game Rules** now as well: the play style can only be chosen before the world exists.
-2. Start the service. The first start downloads the game server (about 50 MB; **Game Files** shows the progress), then generates the world, which can take a few minutes on a small server.
-3. Run **Manage Whitelist** and add the account names of everyone who may join. The whitelist is on from the start and empty, so **until you do this nobody can join, not even you**. To let in anyone who has the address (and the password, if you set one), turn **Enforce Whitelist** off there instead.
-4. Run **Manage Admins** and add your own account name, so you can use admin commands in game.
-5. Give your players the **Game Server** address, including its port.
+1. Run **Configure Server**. Choose the server name, an optional password and the player limit, and enter **Your Account Name** (your Vintage Story account). Under **First World**, choose the world's name, seed (leave it empty for a random world) and play style — this is the only moment they matter, because the world is generated the first time the server starts.
+   Optionally, run **Game Rules** now as well, to adjust the play style's rules before the world exists.
+2. Start the service. The first start downloads the game server (about 50 MB; **Game Files** shows the progress), then generates the world, which can take a few minutes on a small server. Once it is up, your account is whitelisted and made admin.
+3. Run **Manage Whitelist** and add the account names of everyone else who may join. The whitelist is on from the start, so **with no account named, nobody can join, not even you**. To let in anyone who has the address (and the password, if you set one), turn **Enforce Whitelist** off there instead.
+4. Give your players the **Game Server** address, including its port.
 
 ## Using Vintage Story
 
 ### Actions
 
-- **Configure Server** — change the name, description, welcome message, password, player limit, PvP, or the game version. Saving restarts the server, which disconnects players for a moment. The world name and seed can only be set before the world is generated; for a different seed, create a new world.
+- **Configure Server** — change the name, description, welcome message, password, player limit, PvP, the game version, or your account name. Saving restarts the server, which disconnects players for a moment. A new account name is whitelisted and made admin; removing it later in **Manage Whitelist** or **Manage Admins** sticks. The first world's name, seed and play style can only be set before the world is generated; for a different one, create a new world.
 - **Manage Whitelist** — add or remove players, or turn the whitelist off to let in anyone who has the address (and the password, if you set one). Takes effect immediately, without a restart. If a name is reported as not added, check its spelling: it must be the player's Vintage Story account name.
 - **Manage Admins** — give or remove admin rights in game. Takes effect immediately.
 - **Get Server Info** — shows the installed and the chosen game version, the port, the active world and its seed, the list of all worlds, the play style, whitelist and admins.
@@ -41,7 +40,7 @@ By default, the server runs the Vintage Story release this package was tested wi
 To choose otherwise, set **Game Version** in **Configure Server**:
 
 - **Latest stable release**: the service looks for the newest release each time it starts, so restarting the service updates the game.
-- **A specific release**: one exact version, such as `1.22.7`.
+- **A specific release**: one exact version, written as three numbers separated by dots.
 
 The server never goes back to an older release than the one it has, because that could damage your worlds. After the game changes version, your players may need the same version to join. **Game Files** shows which release is installed, and why if the one you chose could not be installed.
 
@@ -49,20 +48,17 @@ The server never goes back to an older release than the one it has, because that
 
 The server plays one world at a time, the _active_ world. The others wait, untouched, until you switch to them.
 
-- **New World** — create a world with its own name, seed (leave empty for a random one) and play style. With **Play It Now** on, the server switches to it right away and generates it (a running server restarts); with it off, the world waits in the list. You can also paste a rules file from **Export Game Rules** to start the new world with the same rules as another one.
-- **Switch World** — choose which world the server runs. The server restarts on it and players reconnect to that world.
-- **Back Up World** — make a copy of a world before trying something risky, or to take it home. **On the server** adds the copy to the world list, so going back to it is just **Switch World**. **Download** gives you a `.vcdbs` file for your computer. Copying the world being played does not disconnect anyone.
-- **Import World** — upload a `.vcdbs` world file: one you downloaded with **Back Up World**, or a singleplayer world from the `Saves` folder of the game on your computer. A world made with another game version, or with mods this server does not have, may not load; keep your original file.
-- **Delete World** — permanently delete a world that is not the active one. Type `DELETE` to confirm. This cannot be undone, so make a copy first if you may want it back.
+- **New World** — create a world with its own name, seed (leave empty for a random one) and play style. With **Play It Now** on, the server switches to it right away and generates it (a running server restarts); with it off, the world waits in the list. You can also paste the text of **Game Rules (JSON)** from another world to start the new one with the same rules.
+- **Switch World** — choose which world the server loads next. A running server restarts on it; wait for **Game Server** to be ready before changing that world’s rules.
+- **Copy World** — make a copy of a world before trying something risky, or to take it home. **On the server** adds the copy to the world list, so going back to it is just **Switch World**. **Download** gives you a `.vcdbs` file for your computer. Copying the world being played does not disconnect anyone. Wait for any restart to finish before copying. If a large world does not copy while running, stop the service and try again. Your StartOS backups already include every world; this is for extra copies.
+- **Import World** — upload a `.vcdbs` world file: one you downloaded with **Copy World**, or a singleplayer world from the `Saves` folder of the game on your computer. A world made with another game version, or with mods this server does not have, may not load; keep your original file.
+- **Delete World** — permanently delete a world other than the one selected or still in use. Type `DELETE` to confirm. This cannot be undone, so make a copy first if you may want it back. It is unavailable while you have only one world.
 
 ### Game settings (the **Game** group)
 
-These settings apply to the active world.
-
-- **Game Rules** — before the first start, pick a play style (the same presets as the game's Create World screen) and adjust rules such as what you lose on death, health, hunger, creature hostility, food spoilage, harsh winters, cave-ins, temporal storms and the map. After the first start, the play style is fixed but these rules can still change: the server must be running, and saving restarts it so the game applies them.
-- **Game Rules (JSON)** — all 64 world rules in one block of text. It opens with your current values, so you can copy it to keep or share a setup, edit it by hand, paste one prepared elsewhere, or upload a `.json` file. If anything in it is wrong, nothing is saved and you are told which line to fix.
-- **Export Game Rules** — download the active world's rules as a `.json` file, to keep, share, or reuse with **Game Rules (JSON)** or **New World**.
-- **Performance** — view distance, a lighter mode that uses fewer threads, and whether time passes when nobody is online. If the logs keep showing "Server overloaded" while people play, lower the view distance first. One or two of those warnings right after the server starts are normal.
+- **Game Rules** — adjust the active world's rules, such as what you lose on death, hunger, creature hostility, temporal storms, and the map. They start from the world's play style. Changing an existing world's rules requires a running server and restarts it. **Time Passes With No Players** applies to the whole server, not just the active world.
+- **Game Rules (JSON)** — every world rule in one block of text. It opens with your current values, so you can copy it to keep or share a setup, edit it by hand, paste one prepared elsewhere, or upload a `.json` file. If anything in it is wrong, nothing is saved and you are told which line to fix.
+- **Performance** — view distance and a lighter mode that uses fewer threads. If the logs keep showing "Server overloaded" while people play, lower the view distance first. One or two of those warnings right after the server starts are normal.
 - **Run Console Command** — type any server command (for example `/help`) and see the reply, without joining the game. To stop the server, use the service's Stop button rather than `/stop`.
 
 ## Limitations

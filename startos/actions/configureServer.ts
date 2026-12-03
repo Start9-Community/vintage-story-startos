@@ -1,13 +1,23 @@
 import {
   defaultMaxPlayers,
+  defaultPlayStyle,
   defaultServerName,
   defaultWelcomeMessage,
   defaultWorldName,
+  ownerGrantKinds,
+  type StoreSettings,
   storeJson,
 } from '../fileModels/store.json'
+import { type PlayStyle, playStyleNames, playStyleOf } from '../gameRules'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { activeWorld, activeWorldExists } from '../worlds'
+import {
+  applyOwnerAccount,
+  playerNamePattern,
+  sameName,
+  withPlayerChanges,
+} from '../utils'
+import { activeWorldExists, activeWorldIn, worldFileExistsFor } from '../worlds'
 
 const { InputSpec, Value, Variants } = sdk
 
@@ -17,15 +27,40 @@ export const emptyToNull = (value: string | null | undefined) => {
   return trimmed.length ? trimmed : null
 }
 
-// Built when the form opens: the world fields lock once the active world exists.
+// Built when the form opens: First World locks once the active world exists.
 const inputSpec = async () => {
-  const locked = (await activeWorldExists())
-    ? i18n(
-        'The active world already exists and keeps its own name and seed. Use New World for another one.',
-      )
-    : null
-  const lock = <V extends { withDisabled: (m: string) => V }>(value: V) =>
-    locked ? value.withDisabled(locked) : value
+  const firstWorld = Value.object(
+    {
+      name: i18n('First World'),
+      description: i18n(
+        'Only used when the world is first generated, on the first start. The play style cannot change afterwards.',
+      ),
+    },
+    InputSpec.of({
+      name: Value.text({
+        name: i18n('World Name'),
+        description: i18n('Shown in the world list and in the game.'),
+        required: true,
+        default: defaultWorldName,
+        maxLength: 100,
+      }),
+      seed: Value.text({
+        name: i18n('World Seed'),
+        description: i18n('Leave empty for a random world.'),
+        required: false,
+        default: null,
+        maxLength: 100,
+      }),
+      playStyle: Value.select({
+        name: i18n('Play Style'),
+        description: i18n(
+          "A preset of the world rules, as in the game's Create World screen.",
+        ),
+        default: defaultPlayStyle,
+        values: playStyleNames(),
+      }),
+    }),
+  )
   return InputSpec.of({
     name: Value.text({
       name: i18n('Server Name'),
@@ -123,37 +158,68 @@ const inputSpec = async () => {
         },
       }),
     }),
-    worldName: lock(
-      Value.text({
-        name: i18n('World Name'),
-        description: i18n(
-          'Only used when the world is first generated, on the first start. Changing it later has no effect on the existing world.',
-        ),
-        required: true,
-        default: defaultWorldName,
-        maxLength: 100,
-      }),
-    ),
-    seed: lock(
-      Value.text({
-        name: i18n('World Seed'),
-        description: i18n(
-          'Leave empty for a random world. Only used when the world is first generated, on the first start.',
-        ),
-        required: false,
-        default: null,
-        maxLength: 100,
-      }),
-    ),
+    ownerName: Value.text({
+      name: i18n('Your Account Name'),
+      description: i18n(
+        'Your Vintage Story account name. On the next start it is added to the whitelist and made admin. The whitelist is on by default: with it on and no name here or in Manage Whitelist, nobody can join, not even you. Removing it later in Manage Whitelist or Manage Admins sticks.',
+      ),
+      required: false,
+      default: null,
+      placeholder: 'PlayerName',
+      patterns: [
+        {
+          regex: playerNamePattern,
+          description: i18n(
+            'Account names are 2-32 characters: letters, numbers, and underscores.',
+          ),
+        },
+      ],
+    }),
+    firstWorld: (await activeWorldExists())
+      ? firstWorld.withDisabled(
+          i18n(
+            'The active world already exists and keeps its own name, seed and play style. Use New World for another one.',
+          ),
+        )
+      : firstWorld,
   })
 }
 
+const updateUngeneratedWorld = async (
+  store: StoreSettings,
+  input: { name: string; seed: string | null; playStyle: PlayStyle },
+): Promise<StoreSettings['worlds']> => {
+  const { id, world } = activeWorldIn(store)
+  if (await worldFileExistsFor(id)) return store.worlds
+  const { playStyle } = input
+  return {
+    ...store.worlds,
+    [id]: {
+      ...world,
+      name: input.name.trim(),
+      seed: emptyToNull(input.seed),
+      game: {
+        ...world.game,
+        playStyle,
+        rules: playStyle === playStyleOf(world.game) ? world.game.rules : {},
+      },
+    },
+  }
+}
+
+const updateOwnerAccount = (
+  owner: StoreSettings['owner'],
+  name: string | null,
+): StoreSettings['owner'] => {
+  if (owner.name === name) return owner
+  if (name && owner.name && sameName(name, owner.name))
+    return { ...owner, name }
+  return { ...owner, name, pending: name ? [...ownerGrantKinds] : [] }
+}
+
 /**
- * Writes the server settings to store.json, plus the ACTIVE world's name and
- * seed while that world is not created yet (afterwards the world keeps its
- * own, and the fields are locked). It does not touch the game's files:
- * main.ts reads store.json with `.const()`, so saving here restarts the service,
- * and the `apply-config` oneshot copies the values into serverconfig.json.
+ * First World settings only apply before the active world's save exists.
+ * Selecting a different preset replaces that world's rule overrides.
  *
  * `allowedStatuses: 'any'` matters: this action is also the target of the
  * critical install task, which must be runnable while the service is stopped.
@@ -163,9 +229,9 @@ export const configureServer = sdk.Action.withInput(
   async () => ({
     name: i18n('Configure Server'),
     description: i18n(
-      'Server name, password, player limit, PvP, game version, and the name and seed of the active world before it is generated',
+      'Server name, password, player limit, PvP, game version, your account, and the first world before it is generated. Saving restarts the game server if it is running.',
     ),
-    warning: i18n('Saving restarts the game server if it is running.'),
+    warning: null,
     allowedStatuses: 'any',
     group: i18n('Setup'),
     visibility: 'enabled',
@@ -176,7 +242,7 @@ export const configureServer = sdk.Action.withInput(
     const store = await storeJson.read().once()
     if (!store) return {}
     const { server } = store
-    const { world } = await activeWorld()
+    const { world } = activeWorldIn(store)
     return {
       name: server.name,
       description: server.description,
@@ -193,40 +259,43 @@ export const configureServer = sdk.Action.withInput(
           : store.gameVersion.mode === 'latest'
             ? { selection: 'latest' as const, value: {} }
             : { selection: 'package' as const, value: {} },
-      worldName: world.name,
-      seed: world.seed,
+      ownerName: store.owner.name,
+      firstWorld: {
+        name: world.name,
+        seed: world.seed,
+        playStyle: playStyleOf(world.game),
+      },
     }
   },
   async ({ effects, input }) => {
-    const { id, world } = await activeWorld()
-    const worldPatch = (await activeWorldExists())
-      ? {}
-      : {
-          worlds: {
-            [id]: {
-              ...world,
-              name: input.worldName.trim(),
-              seed: emptyToNull(input.seed),
-            },
+    const ownerName = emptyToNull(input.ownerName)
+    await withPlayerChanges(() =>
+      storeJson.update(effects, async (store) => {
+        if (!store) throw new Error(i18n('store.json not found'))
+        return {
+          ...store,
+          worlds: await updateUngeneratedWorld(store, input.firstWorld),
+          owner: updateOwnerAccount(store.owner, ownerName),
+          gameVersion: {
+            ...store.gameVersion,
+            mode: input.gameVersion.selection,
+            version:
+              input.gameVersion.selection === 'pinned'
+                ? input.gameVersion.value.version.trim()
+                : null,
+          },
+          server: {
+            ...store.server,
+            name: input.name.trim(),
+            description: emptyToNull(input.description),
+            welcomeMessage: input.welcomeMessage,
+            password: emptyToNull(input.password),
+            maxPlayers: input.maxPlayers,
+            pvp: input.pvp,
           },
         }
-    await storeJson.merge(effects, {
-      ...worldPatch,
-      gameVersion: {
-        mode: input.gameVersion.selection,
-        version:
-          input.gameVersion.selection === 'pinned'
-            ? input.gameVersion.value.version.trim()
-            : null,
-      },
-      server: {
-        name: input.name.trim(),
-        description: emptyToNull(input.description),
-        welcomeMessage: input.welcomeMessage,
-        password: emptyToNull(input.password),
-        maxPlayers: input.maxPlayers,
-        pvp: input.pvp,
-      },
-    })
+      }),
+    )
+    await applyOwnerAccount(effects)
   },
 )

@@ -18,10 +18,14 @@
  * acts on the ACTIVE world (see startos/worlds.ts).
  */
 import type { T } from '@start9labs/start-sdk'
-import { type GameSettings, storeJson } from './fileModels/store.json'
-import { activeWorld, activeWorldExists } from './worlds'
+import {
+  defaultPlayStyle,
+  type GameSettings,
+  storeJson,
+} from './fileModels/store.json'
 import { i18n } from './i18n'
 import { actionError, sendConsoleCommands } from './utils'
+import { activeWorld, worldFileExistsFor, worldGamePath } from './worlds'
 import { playStyles, worldRules } from './worldConfigCatalog'
 
 export type PlayStyle = keyof typeof playStyles
@@ -38,7 +42,15 @@ export const isRuleCode = (code: unknown): code is RuleCode =>
 
 /** The stored play style, falling back to the game's standard one. */
 export const playStyleOf = (game: GameSettings): PlayStyle =>
-  isPlayStyle(game.playStyle) ? game.playStyle : 'surviveandbuild'
+  isPlayStyle(game.playStyle) ? game.playStyle : defaultPlayStyle
+
+export const playStyleNames = (): Record<PlayStyle, string> => ({
+  surviveandbuild: i18n('Survive and Build (standard)'),
+  exploration: i18n('Exploration (relaxed)'),
+  wildernesssurvival: i18n('Wilderness Survival (hard)'),
+  homosapiens: i18n('Homo Sapiens (realistic, no lore)'),
+  creativebuilding: i18n('Creative Building (flat world)'),
+})
 
 /** A rule's value under a play style when nothing overrides it. */
 export const presetValue = (style: PlayStyle, code: RuleCode): string =>
@@ -142,11 +154,11 @@ export const saveGameRules = async (
   effects: T.Effects,
   requestedStyle: PlayStyle,
   values: RuleValues,
+  // Stored with the rules in one write, so a change restarts the server once.
+  passTimeWhenEmpty?: boolean,
 ) => {
-  const store = await storeJson.read().once()
-  if (!store) throw new Error(i18n('store.json not found'))
   const { id, world } = await activeWorld()
-  const worldExists = await activeWorldExists()
+  const worldExists = await worldFileExistsFor(id)
   const style = worldExists ? playStyleOf(world.game) : requestedStyle
   const rules = normalizeOverrides(style, values)
 
@@ -156,15 +168,17 @@ export const saveGameRules = async (
     )
     if (changes.length) {
       const sent = await sendConsoleCommands(
+        effects,
         changes.map(([code, value]) => `/worldconfig ${code} ${value}`),
         300,
+        worldGamePath(id),
       )
       if (!sent) {
         return {
           version: '1' as const,
           title: i18n('Server Not Reachable'),
           message: i18n(
-            'The world already exists, so its rules can only be changed while the game server is running. Start the service and try again.',
+            'The world already exists, so its rules can only be changed once the game server is running. Start the service, wait until it has finished starting, then try again.',
           ),
           result: null,
         }
@@ -172,12 +186,24 @@ export const saveGameRules = async (
     }
   }
 
-  await storeJson.write(effects, {
-    ...store,
-    worlds: {
-      ...store.worlds,
-      [id]: { ...world, game: { ...world.game, playStyle: style, rules } },
-    },
+  await storeJson.update(effects, (store) => {
+    if (!store) throw new Error(i18n('store.json not found'))
+    const current = store.worlds[id] ?? world
+    return {
+      ...store,
+      performance: {
+        ...store.performance,
+        passTimeWhenEmpty:
+          passTimeWhenEmpty ?? store.performance.passTimeWhenEmpty,
+      },
+      worlds: {
+        ...store.worlds,
+        [id]: {
+          ...current,
+          game: { ...current.game, playStyle: style, rules },
+        },
+      },
+    }
   })
   return null
 }
@@ -199,7 +225,7 @@ export const rulesDocuments = async () => {
 
 /**
  * Parses and checks a rules document: `{ "playStyle": …, "rules": { … } }`,
- * as written by Game Rules (JSON), Export Game Rules, or by hand. Every key and
+ * as shown by Game Rules (JSON), or written by hand. Every key and
  * value is checked against the game's catalog; on any problem nothing is
  * returned but an action result listing every problem.
  */
@@ -282,8 +308,9 @@ export const parseRulesDocument = (
  * fixed: the names of those a document would change, if any.
  */
 export const frozenChanges = async (style: PlayStyle, values: RuleValues) => {
-  if (!(await activeWorldExists())) return []
-  const { game } = (await activeWorld()).world
+  const { id, world } = await activeWorld()
+  if (!(await worldFileExistsFor(id))) return []
+  const { game } = world
   const currentStyle = playStyleOf(game)
   const fixed: string[] = []
   if (style !== currentStyle) fixed.push('playStyle')

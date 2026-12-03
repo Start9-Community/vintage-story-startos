@@ -1,8 +1,14 @@
 import { storeJson } from '../../fileModels/store.json'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
-import { actionError } from '../../utils'
-import { deleteWorldFiles, listWorlds, worldLabel } from '../../worlds'
+import { actionError, actionMessage } from '../../utils'
+import {
+  deleteWorldFiles,
+  hasInactiveWorld,
+  isWorldSaveInUse,
+  listWorlds,
+  worldLabel,
+} from '../../worlds'
 
 const { InputSpec, Value } = sdk
 
@@ -41,21 +47,26 @@ const inputSpec = async () => {
 
 /**
  * Permanently removes a world that is not the active one: its file, the
- * game's journal files next to it, and its store.json entry. A running server
- * does not hold that file open, so this works in any state.
+ * game's journal files next to it, and its store.json entry. The departing
+ * world remains protected during a switch.
  */
 export const deleteWorld = sdk.Action.withInput(
   'delete-world',
-  async () => ({
-    name: i18n('Delete World'),
-    description: i18n('Permanently delete a world that is not in use'),
-    warning: i18n(
-      'This cannot be undone. Use Back Up World first if you may want it back.',
-    ),
-    allowedStatuses: 'any',
-    group: i18n('Worlds'),
-    visibility: 'enabled',
-  }),
+  async ({ effects }) => {
+    const canDelete = await hasInactiveWorld(effects)
+    return {
+      name: i18n('Delete World'),
+      description: i18n(
+        'Permanently delete a world that is not in use. This cannot be undone: use Copy World first if you may want it back.',
+      ),
+      warning: null,
+      allowedStatuses: 'any',
+      group: i18n('Worlds'),
+      visibility: canDelete
+        ? 'enabled'
+        : { disabled: i18n('There is no other world to delete.') },
+    }
+  },
   inputSpec,
   async () => null,
   async ({ effects, input }) => {
@@ -75,9 +86,21 @@ export const deleteWorld = sdk.Action.withInput(
         ),
       )
     }
+    if (await isWorldSaveInUse(effects, input.world)) {
+      return actionError(
+        i18n('Nothing Was Deleted'),
+        i18n('Wait until the server has switched worlds, then try again.'),
+      )
+    }
     await deleteWorldFiles(input.world)
-    const { [input.world]: _removed, ...worlds } = store.worlds
-    await storeJson.write(effects, { ...store, worlds })
-    return null
+    await storeJson.update(effects, (current) => {
+      if (!current || !Object.hasOwn(current.worlds, input.world)) return null
+      const { [input.world]: _removed, ...worlds } = current.worlds
+      return { ...current, worlds }
+    })
+    return actionMessage(
+      i18n('World Deleted'),
+      i18n('The world and its files are gone.'),
+    )
   },
 )

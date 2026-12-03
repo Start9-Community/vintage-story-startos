@@ -1,11 +1,14 @@
-import { storeJson } from '../../fileModels/store.json'
-import { normalizeOverrides, parseRulesDocument } from '../../gameRules'
+import { defaultPlayStyle, storeJson } from '../../fileModels/store.json'
+import {
+  normalizeOverrides,
+  parseRulesDocument,
+  playStyleNames,
+} from '../../gameRules'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
 import { actionMessage } from '../../utils'
-import { newWorldId } from '../../worlds'
+import { newWorldId, worldSelectedMessage } from '../../worlds'
 import { emptyToNull } from '../configureServer'
-import { playStyleNames } from '../editGameRules'
 
 const { InputSpec, Value } = sdk
 
@@ -30,7 +33,7 @@ const inputSpec = InputSpec.of({
     description: i18n(
       "A preset of the world rules, as in the game's Create World screen.",
     ),
-    default: 'surviveandbuild',
+    default: defaultPlayStyle,
     values: playStyleNames(),
   }),
   switchNow: Value.toggle({
@@ -43,7 +46,7 @@ const inputSpec = InputSpec.of({
   rulesJson: Value.textarea({
     name: i18n('Rules (JSON, optional)'),
     description: i18n(
-      'Advanced. A document from Export Game Rules or Game Rules (JSON) to start this world with; its "playStyle", if any, replaces the one above. Creation-only rules (size, climate, terrain…) can be set here.',
+      'Advanced. A document copied from Game Rules (JSON) to start this world with; its "playStyle", if any, replaces the one above. Creation-only rules (size, climate, terrain…) can be set here.',
     ),
     required: false,
     default: null,
@@ -97,9 +100,7 @@ export const newWorld = sdk.Action.withInput(
     return actionMessage(
       i18n('World Created'),
       input.switchNow
-        ? i18n(
-            'The server now runs this world. It is generated on the next start (right away if the server is running).',
-          )
+        ? worldSelectedMessage()
         : i18n(
             'The world is in the list. Choose it with Switch World to play it.',
           ),

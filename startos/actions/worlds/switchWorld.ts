@@ -1,7 +1,13 @@
 import { defaultWorld, storeJson } from '../../fileModels/store.json'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
-import { activeWorld, listWorlds, worldLabel } from '../../worlds'
+import { actionMessage } from '../../utils'
+import {
+  activeWorld,
+  listWorlds,
+  worldLabel,
+  worldSelectedMessage,
+} from '../../worlds'
 
 const { InputSpec, Value } = sdk
 
@@ -33,10 +39,10 @@ export const switchWorld = sdk.Action.withInput(
   'switch-world',
   async () => ({
     name: i18n('Switch World'),
-    description: i18n('Choose which world the server runs'),
-    warning: i18n(
-      'Switching restarts the game server if it is running; players are disconnected for a moment.',
+    description: i18n(
+      'Choose which world the server runs. Switching restarts the game server if it is running; players are disconnected for a moment.',
     ),
+    warning: null,
     allowedStatuses: 'any',
     group: i18n('Worlds'),
     visibility: 'enabled',
@@ -60,6 +66,6 @@ export const switchWorld = sdk.Action.withInput(
           },
         }
     await storeJson.merge(effects, { ...entry, activeWorld: input.world })
-    return null
+    return actionMessage(i18n('World Selected'), worldSelectedMessage())
   },
 )

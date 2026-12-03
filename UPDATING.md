@@ -36,4 +36,4 @@ curl -s https://mcr.microsoft.com/v2/dotnet/runtime/tags/list | jq -r '.tags[]' 
    Then check that every code in `curatedRules` (`startos/actions/editGameRules.ts`) still exists: `npx tsc --noEmit` fails if one was removed.
 
 3. `startos/utils.ts`: set `catalogGameVersion` to that game version. This is what makes default installs download it.
-4. `startos/versions/current.ts`: set `version` to `<game version>:0` and write new `releaseNotes`. If `current.ts` still carries an `up` migration (the one in `1.22.7:3` converts one-world installs), first copy the whole file to a historical version file named after it, `v` + the version with `:` replaced by `_` (e.g. `startos/versions/v1.22.7_3.ts`, export renamed to match), list it under `other` in `startos/versions/index.ts`, and drop the migration from `current.ts`: installs still on an older version need it.
+4. `startos/versions/current.ts`: set `version` to `<game version>:0` and write new `releaseNotes`.
