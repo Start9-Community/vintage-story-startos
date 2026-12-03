@@ -2,7 +2,12 @@ import { storeJson } from '../../fileModels/store.json'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
 import { actionError, actionMessage } from '../../utils'
-import { deleteWorldFiles, listWorlds, worldLabel } from '../../worlds'
+import {
+  deleteWorldFiles,
+  hasInactiveWorld,
+  listWorlds,
+  worldLabel,
+} from '../../worlds'
 
 const { InputSpec, Value } = sdk
 
@@ -47,9 +52,7 @@ const inputSpec = async () => {
 export const deleteWorld = sdk.Action.withInput(
   'delete-world',
   async ({ effects }) => {
-    // Re-exported whenever the world list in store.json changes.
-    await storeJson.read((store) => Object.keys(store.worlds)).const(effects)
-    const others = (await listWorlds()).filter((w) => !w.active)
+    const canDelete = await hasInactiveWorld(effects)
     return {
       name: i18n('Delete World'),
       description: i18n(
@@ -58,7 +61,7 @@ export const deleteWorld = sdk.Action.withInput(
       warning: null,
       allowedStatuses: 'any',
       group: i18n('Worlds'),
-      visibility: others.length
+      visibility: canDelete
         ? 'enabled'
         : { disabled: i18n('There is no other world to delete.') },
     }
@@ -83,8 +86,11 @@ export const deleteWorld = sdk.Action.withInput(
       )
     }
     await deleteWorldFiles(input.world)
-    const { [input.world]: _removed, ...worlds } = store.worlds
-    await storeJson.write(effects, { ...store, worlds })
+    await storeJson.update(effects, (current) => {
+      if (!current || !Object.hasOwn(current.worlds, input.world)) return null
+      const { [input.world]: _removed, ...worlds } = current.worlds
+      return { ...current, worlds }
+    })
     return actionMessage(
       i18n('World Deleted'),
       i18n('The world and its files are gone.'),

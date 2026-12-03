@@ -42,7 +42,7 @@ export const getServerInfo = sdk.Action.withoutInput(
     group: i18n('Info'),
     visibility: 'enabled',
   }),
-  async () => {
+  async ({ effects }) => {
     const store = await storeJson.read().once()
     const config = await serverConfigJson.read().once()
     const whitelist = await readWhitelistedPlayers()
@@ -61,7 +61,7 @@ export const getServerInfo = sdk.Action.withoutInput(
     const { id: worldId, world } = await activeWorld()
     const worlds = await listWorlds()
     // The game prints the running world's seed alone on the last reply line.
-    const liveSeed = (await runConsoleCommand('/info seed'))
+    const liveSeed = (await runConsoleCommand(effects, '/info seed'))
       ?.split('\n')
       .at(-1)
       ?.match(/(-?\d+)\s*$/)?.[1]

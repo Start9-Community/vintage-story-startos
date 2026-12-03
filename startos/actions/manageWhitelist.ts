@@ -3,10 +3,16 @@ import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import {
   actionMessage,
+  clearOwnerGrants,
+  consoleNotReady,
+  missingPlayers,
+  playerGrantCommand,
+  playerListChanges,
   playerNamePattern,
   readWhitelistedPlayers,
-  sameName,
   sendConsoleCommands,
+  unresolvedPlayers,
+  withPlayerChanges,
 } from '../utils'
 
 const { InputSpec, Value, List } = sdk
@@ -68,66 +74,31 @@ export const manageWhitelist = sdk.Action.withInput(
       (await storeJson.read((store) => store.whitelistEnabled).once()) ?? true,
     players: await readWhitelistedPlayers(),
   }),
-  async ({ effects, input }) => {
-    const current = await readWhitelistedPlayers()
-    const desired = [
-      ...new Set(input.players.map((name) => name.trim()).filter(Boolean)),
-    ]
+  async ({ effects, input }) =>
+    withPlayerChanges(async () => {
+      const current = await readWhitelistedPlayers()
+      const { toAdd, toRemove } = playerListChanges(current, input.players)
+      const sent = await sendConsoleCommands(effects, [
+        ...toAdd.map((name) => playerGrantCommand('whitelist', name)),
+        ...toRemove.map((name) => `/whitelist remove ${name}`),
+        `/serverconfig whitelistmode ${input.enabled ? 'on' : 'off'}`,
+      ])
+      if (sent !== 'sent') return consoleNotReady()
 
-    const toAdd = desired.filter(
-      (name) => !current.some((c) => sameName(c, name)),
-    )
-    const toRemove = current.filter(
-      (name) => !desired.some((d) => sameName(d, name)),
-    )
+      await storeJson.merge(effects, { whitelistEnabled: input.enabled })
+      await clearOwnerGrants(effects, toRemove, ['whitelist'])
 
-    const sent = await sendConsoleCommands([
-      ...toAdd.map((name) => `/whitelist add ${name}`),
-      ...toRemove.map((name) => `/whitelist remove ${name}`),
-      `/serverconfig whitelistmode ${input.enabled ? 'on' : 'off'}`,
-    ])
-    if (!sent) {
-      return {
-        version: '1',
-        title: i18n('Server Not Reachable'),
-        message: i18n(
-          'The game server is not accepting console commands. Wait until it has finished starting, then try again.',
-        ),
-        result: null,
+      const rejected = missingPlayers(toAdd, await readWhitelistedPlayers())
+      if (rejected.length) {
+        return unresolvedPlayers(i18n('Some Players Were Not Added'), rejected)
       }
-    }
-
-    // Persist the mode: it is re-applied on every start.
-    await storeJson.merge(effects, { whitelistEnabled: input.enabled })
-
-    const after = await readWhitelistedPlayers()
-    const rejected = toAdd.filter(
-      (name) => !after.some((a) => sameName(a, name)),
-    )
-    if (rejected.length) {
-      return {
-        version: '1',
-        title: i18n('Some Players Were Not Added'),
-        message: i18n(
-          'No Vintage Story account was found for these names, or the account server could not be reached. Check the spelling and try again.',
-        ),
-        result: {
-          type: 'single',
-          value: rejected.join(', '),
-          copyable: false,
-          qr: false,
-          masked: false,
-          launchable: false,
-        },
-      }
-    }
-    return actionMessage(
-      i18n('Whitelist Saved'),
-      input.enabled
-        ? i18n('Only the players listed can join.')
-        : i18n(
-            'The whitelist is off: anyone with the address (and the password, if set) can join.',
-          ),
-    )
-  },
+      return actionMessage(
+        i18n('Whitelist Saved'),
+        input.enabled
+          ? i18n('Only the players listed can join.')
+          : i18n(
+              'The whitelist is off: anyone with the address (and the password, if set) can join.',
+            ),
+      )
+    }),
 )

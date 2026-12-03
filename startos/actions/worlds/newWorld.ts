@@ -1,11 +1,14 @@
-import { storeJson } from '../../fileModels/store.json'
-import { normalizeOverrides, parseRulesDocument } from '../../gameRules'
+import { defaultPlayStyle, storeJson } from '../../fileModels/store.json'
+import {
+  normalizeOverrides,
+  parseRulesDocument,
+  playStyleNames,
+} from '../../gameRules'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
 import { actionMessage } from '../../utils'
 import { newWorldId } from '../../worlds'
 import { emptyToNull } from '../configureServer'
-import { playStyleNames } from '../editGameRules'
 
 const { InputSpec, Value } = sdk
 
@@ -30,7 +33,7 @@ const inputSpec = InputSpec.of({
     description: i18n(
       "A preset of the world rules, as in the game's Create World screen.",
     ),
-    default: 'surviveandbuild',
+    default: defaultPlayStyle,
     values: playStyleNames(),
   }),
   switchNow: Value.toggle({

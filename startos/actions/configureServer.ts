@@ -4,14 +4,19 @@ import {
   defaultServerName,
   defaultWelcomeMessage,
   defaultWorldName,
+  ownerGrantKinds,
   storeJson,
 } from '../fileModels/store.json'
-import { isPlayStyle, playStyleOf } from '../gameRules'
+import { playStyleNames, playStyleOf } from '../gameRules'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { applyOwnerAccount, playerNamePattern } from '../utils'
-import { activeWorld, activeWorldExists } from '../worlds'
-import { playStyleNames } from './editGameRules'
+import {
+  applyOwnerAccount,
+  playerNamePattern,
+  sameName,
+  withPlayerChanges,
+} from '../utils'
+import { activeWorldExists, activeWorldIn, worldFileExistsFor } from '../worlds'
 
 const { InputSpec, Value, Variants } = sdk
 
@@ -180,12 +185,8 @@ const inputSpec = async () => {
 }
 
 /**
- * Writes the server settings to store.json, the account to whitelist and op
- * (only when the name changes), plus the ACTIVE world's name, seed and play
- * style while that world is not created yet (afterwards the world keeps its
- * own, and First World is locked). It does not touch the game's files:
- * main.ts reads store.json with `.const()`, so saving here restarts the service,
- * and the `apply-config` oneshot copies the values into serverconfig.json.
+ * First World settings only apply before the active world's save exists.
+ * Selecting a different preset replaces that world's rule overrides.
  *
  * `allowedStatuses: 'any'` matters: this action is also the target of the
  * critical install task, which must be runnable while the service is stopped.
@@ -208,7 +209,7 @@ export const configureServer = sdk.Action.withInput(
     const store = await storeJson.read().once()
     if (!store) return {}
     const { server } = store
-    const { world } = await activeWorld()
+    const { world } = activeWorldIn(store)
     return {
       name: server.name,
       description: server.description,
@@ -234,52 +235,66 @@ export const configureServer = sdk.Action.withInput(
     }
   },
   async ({ effects, input }) => {
-    const store = await storeJson.read().once()
-    const { id, world } = await activeWorld()
-    const style = isPlayStyle(input.firstWorld.playStyle)
-      ? input.firstWorld.playStyle
-      : playStyleOf(world.game)
-    const worldPatch = (await activeWorldExists())
-      ? {}
-      : {
-          worlds: {
-            [id]: {
-              ...world,
-              name: input.firstWorld.name.trim(),
-              seed: emptyToNull(input.firstWorld.seed),
-              // A new play style starts from its own values.
-              game:
-                style === playStyleOf(world.game)
-                  ? world.game
-                  : { playStyle: style, rules: {} },
-            },
+    const ownerName = emptyToNull(input.ownerName)
+    await withPlayerChanges(() =>
+      storeJson.update(effects, async (store) => {
+        if (!store) throw new Error(i18n('store.json not found'))
+        const { id, world } = activeWorldIn(store)
+        const playStyle = input.firstWorld.playStyle
+        const worlds = (await worldFileExistsFor(id))
+          ? store.worlds
+          : {
+              ...store.worlds,
+              [id]: {
+                ...world,
+                name: input.firstWorld.name.trim(),
+                seed: emptyToNull(input.firstWorld.seed),
+                game: {
+                  ...world.game,
+                  playStyle,
+                  rules:
+                    playStyle === playStyleOf(world.game)
+                      ? world.game.rules
+                      : {},
+                },
+              },
+            }
+        const sameOwner =
+          ownerName && store.owner.name
+            ? sameName(ownerName, store.owner.name)
+            : ownerName === store.owner.name
+        return {
+          ...store,
+          worlds,
+          owner: {
+            ...store.owner,
+            name: ownerName,
+            pending: sameOwner
+              ? store.owner.pending
+              : ownerName
+                ? [...ownerGrantKinds]
+                : [],
+          },
+          gameVersion: {
+            ...store.gameVersion,
+            mode: input.gameVersion.selection,
+            version:
+              input.gameVersion.selection === 'pinned'
+                ? input.gameVersion.value.version.trim()
+                : null,
+          },
+          server: {
+            ...store.server,
+            name: input.name.trim(),
+            description: emptyToNull(input.description),
+            welcomeMessage: input.welcomeMessage,
+            password: emptyToNull(input.password),
+            maxPlayers: input.maxPlayers,
+            pvp: input.pvp,
           },
         }
-    const ownerName = emptyToNull(input.ownerName)
-    const ownerPatch =
-      ownerName === (store?.owner.name ?? null)
-        ? {}
-        : { owner: { name: ownerName, pending: ownerName !== null } }
-    await storeJson.merge(effects, {
-      ...worldPatch,
-      ...ownerPatch,
-      gameVersion: {
-        mode: input.gameVersion.selection,
-        version:
-          input.gameVersion.selection === 'pinned'
-            ? input.gameVersion.value.version.trim()
-            : null,
-      },
-      server: {
-        name: input.name.trim(),
-        description: emptyToNull(input.description),
-        welcomeMessage: input.welcomeMessage,
-        password: emptyToNull(input.password),
-        maxPlayers: input.maxPlayers,
-        pvp: input.pvp,
-      },
-    })
-    // On a running server the account is applied now; otherwise on start.
+      }),
+    )
     await applyOwnerAccount(effects)
   },
 )

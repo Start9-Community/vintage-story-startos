@@ -86,17 +86,16 @@ const performanceSchema = z
     passTimeWhenEmpty: false,
   })
 
-/**
- * The account named in Configure Server. `pending` is set when the name
- * changes and cleared once the game lists it as whitelisted and admin, so a
- * later removal through Manage Whitelist or Manage Admins is not undone.
- */
+export const ownerGrantKinds = ['whitelist', 'admin'] as const
+export type OwnerGrant = (typeof ownerGrantKinds)[number]
+
+/** Retries neither a confirmed grant nor an explicitly removed grant. */
 const ownerSchema = z
   .looseObject({
     name: z.string().nullable().catch(null),
-    pending: z.boolean().catch(false),
+    pending: z.enum(ownerGrantKinds).array().catch([]),
   })
-  .catch({ name: null, pending: false })
+  .catch({ name: null, pending: [] })
 
 const storeSchema = z.looseObject({
   // Written by Configure Server; a change restarts the server.
@@ -106,7 +105,6 @@ const storeSchema = z.looseObject({
   whitelistEnabled: z.boolean().catch(true),
   // Written by Configure Server; applied by the `apply-owner` oneshot or live.
   owner: ownerSchema,
-  // Written by Performance; a change restarts the server.
   performance: performanceSchema,
   // Which game server release to install (assets/install-vintagestory.sh).
   // Written by Configure Server; a change restarts the server.
@@ -114,13 +112,12 @@ const storeSchema = z.looseObject({
   // The world the server runs. Written by New / Switch / Import World; a change
   // restarts the server.
   activeWorld: z.string().catch(firstWorldId),
-  // Every world the package manages, by id. The active world's entry is also
-  // written by Configure Server (name, seed) and Game Rules (game).
   worlds: z
     .record(z.string(), worldSchema)
     .catch({ [firstWorldId]: defaultWorld }),
 })
 
+export type StoreSettings = z.infer<typeof storeSchema>
 export type ServerSettings = z.infer<typeof serverSchema>
 export type GameSettings = z.infer<typeof gameSchema>
 export type WorldSettings = z.infer<typeof worldSchema>

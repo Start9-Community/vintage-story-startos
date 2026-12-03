@@ -1,6 +1,6 @@
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { runConsoleCommand as sendAndRead } from '../utils'
+import { consoleNotReady, runConsoleCommand as sendAndRead } from '../utils'
 
 const { InputSpec, Value } = sdk
 
@@ -45,7 +45,7 @@ export const runConsoleCommand = sdk.Action.withInput(
   }),
   inputSpec,
   async () => null,
-  async ({ input }) => {
+  async ({ effects, input }) => {
     const command = input.command.trim()
     if (/^\/stop\b/i.test(command)) {
       return {
@@ -57,17 +57,8 @@ export const runConsoleCommand = sdk.Action.withInput(
         result: null,
       }
     }
-    const reply = await sendAndRead(command)
-    if (reply === null) {
-      return {
-        version: '1',
-        title: i18n('Server Not Reachable'),
-        message: i18n(
-          'The game server is not accepting console commands. Wait until it has finished starting, then try again.',
-        ),
-        result: null,
-      }
-    }
+    const reply = await sendAndRead(effects, command)
+    if (reply === null) return consoleNotReady()
     return {
       version: '1',
       title: i18n('Server Reply'),

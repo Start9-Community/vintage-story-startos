@@ -1,7 +1,6 @@
 import { storeJson } from '../fileModels/store.json'
 import {
   effectiveRules,
-  type PlayStyle,
   playStyleOf,
   type RuleCode,
   saveGameRules,
@@ -93,14 +92,6 @@ const valueLabel = (code: CuratedRule, value: string): string => {
     return i18n('Never hostile')
   return words[value] ?? value
 }
-
-export const playStyleNames = (): Record<PlayStyle, string> => ({
-  surviveandbuild: i18n('Survive and Build (standard)'),
-  exploration: i18n('Exploration (relaxed)'),
-  wildernesssurvival: i18n('Wilderness Survival (hard)'),
-  homosapiens: i18n('Homo Sapiens (realistic, no lore)'),
-  creativebuilding: i18n('Creative Building (flat world)'),
-})
 
 /** The form is built when it opens: options depend on the world. */
 const inputSpec = async () => {

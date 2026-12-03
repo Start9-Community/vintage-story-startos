@@ -82,7 +82,7 @@ export const copyWorldAction = sdk.Action.withInput(
       ? worldSubpath(copyId)
       : `${exportsDir}/${source.id}-${Date.now()}.vcdbs`
 
-    if (!(await copyWorld(source.id, copyPath))) {
+    if (!(await copyWorld(effects, source.id, copyPath))) {
       return actionError(
         i18n('Copy Failed'),
         i18n(

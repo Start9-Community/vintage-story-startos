@@ -1,7 +1,6 @@
 import type { T } from '@start9labs/start-sdk'
 import { serverConfigJson, whitelistMode } from './fileModels/serverconfig.json'
 import {
-  defaultWorld,
   type PerformanceSettings,
   type ServerSettings,
   storeJson,
@@ -15,12 +14,12 @@ import {
   dataMount,
   gameFilesHealth,
   gamePort,
-  gameReady,
+  gameServerHealth,
   serverArgs,
   serverSubpath,
   wantedGameVersion,
 } from './utils'
-import { ensureScratchDirs, worldFileExistsFor, worldGamePath } from './worlds'
+import { activeWorldIn, worldFileExistsFor, worldGamePath } from './worlds'
 
 // First boot generates the spawn area before the port opens.
 const firstStartGracePeriod = 300_000
@@ -104,17 +103,16 @@ export const main = sdk.setupMain(async ({ effects }) => {
   // (Manage Whitelist applies it live, apply-config re-reads it), and so are
   // the other worlds' entries.
   const settings = await storeJson
-    .read((store) => ({
-      server: store.server,
-      performance: store.performance,
-      gameVersion: store.gameVersion,
-      worldId: store.activeWorld,
-      world: store.worlds[store.activeWorld] ?? {
-        ...defaultWorld,
-        name: store.activeWorld,
-        rulesKnown: false,
-      },
-    }))
+    .read((store) => {
+      const { id, world } = activeWorldIn(store)
+      return {
+        server: store.server,
+        performance: store.performance,
+        gameVersion: store.gameVersion,
+        worldId: id,
+        world,
+      }
+    })
     .const(effects)
   if (!settings) {
     throw new Error(i18n('store.json not found'))
@@ -211,33 +209,13 @@ export const main = sdk.setupMain(async ({ effects }) => {
           command: ['start-vintagestory', ...serverArgs(settings.performance)],
           sigtermTimeout: shutdownTimeout,
         },
-        // The game opens its port while still loading the world, so healthy
-        // only once it also reports the world loaded.
         ready: {
           display: i18n('Game Server'),
-          fn: async () => {
-            const listening = await sdk.healthCheck.checkPortListening(
-              effects,
-              gamePort,
-              {
-                successMessage: i18n('The game server is accepting players'),
-                errorMessage: i18n('The game server is not listening yet'),
-              },
-            )
-            if (listening.result !== 'success' || (await gameReady())) {
-              return listening
-            }
-            return {
-              result: 'loading' as const,
-              message: i18n('The game server is loading the world'),
-            }
-          },
+          fn: () => gameServerHealth(effects),
           gracePeriod: firstStartGracePeriod,
         },
         requires: ['chown'],
       })
-      // Whitelists the account named in Configure Server and makes it admin,
-      // once per name; it needs the loaded game to resolve the name.
       .addOneshot('apply-owner', {
         subcontainer: null,
         exec: {
