@@ -49,16 +49,14 @@ The server never goes back to an older release than the one it has, because that
 The server plays one world at a time, the _active_ world. The others wait, untouched, until you switch to them.
 
 - **New World** — create a world with its own name, seed (leave empty for a random one) and play style. With **Play It Now** on, the server switches to it right away and generates it (a running server restarts); with it off, the world waits in the list. You can also paste the text of **Game Rules (JSON)** from another world to start the new one with the same rules.
-- **Switch World** — choose which world the server runs. The server restarts on it and players reconnect to that world.
+- **Switch World** — choose which world the server loads next. A running server restarts on it; wait for **Game Server** to be ready before changing that world’s rules.
 - **Copy World** — make a copy of a world before trying something risky, or to take it home. **On the server** adds the copy to the world list, so going back to it is just **Switch World**. **Download** gives you a `.vcdbs` file for your computer. Copying the world being played does not disconnect anyone. Your StartOS backups already include every world; this is for extra copies.
 - **Import World** — upload a `.vcdbs` world file: one you downloaded with **Copy World**, or a singleplayer world from the `Saves` folder of the game on your computer. A world made with another game version, or with mods this server does not have, may not load; keep your original file.
-- **Delete World** — permanently delete a world that is not the active one. Type `DELETE` to confirm. This cannot be undone, so make a copy first if you may want it back. It is unavailable while you have only one world.
+- **Delete World** — permanently delete a world other than the one selected or still in use. Type `DELETE` to confirm. This cannot be undone, so make a copy first if you may want it back. It is unavailable while you have only one world.
 
 ### Game settings (the **Game** group)
 
-These settings apply to the active world.
-
-- **Game Rules** — adjust rules such as what you lose on death, health, hunger, creature hostility, food spoilage, harsh winters, cave-ins, temporal storms, the map, and whether time passes when nobody is online. The rules start from the world's play style, chosen when the world was created. After the first start they can still change: the server must be running, and saving restarts it so the game applies them.
+- **Game Rules** — adjust the active world's rules, such as what you lose on death, hunger, creature hostility, temporal storms, and the map. They start from the world's play style. Changing an existing world's rules requires a running server and restarts it. **Time Passes With No Players** applies to the whole server, not just the active world.
 - **Game Rules (JSON)** — every world rule in one block of text. It opens with your current values, so you can copy it to keep or share a setup, edit it by hand, paste one prepared elsewhere, or upload a `.json` file. If anything in it is wrong, nothing is saved and you are told which line to fix.
 - **Performance** — view distance and a lighter mode that uses fewer threads. If the logs keep showing "Server overloaded" while people play, lower the view distance first. One or two of those warnings right after the server starts are normal.
 - **Run Console Command** — type any server command (for example `/help`) and see the reply, without joining the game. To stop the server, use the service's Stop button rather than `/stop`.

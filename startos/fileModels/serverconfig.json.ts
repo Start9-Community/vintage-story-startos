@@ -46,3 +46,8 @@ export const serverConfigJson = FileHelper.json(
   { base: sdk.volumes.main, subpath: 'serverconfig.json' },
   serverConfigSchema,
 )
+
+/** The configured save path, not the selection for the next start. */
+export const appliedSavePath = serverConfigJson.read(
+  (config) => config.WorldConfig.SaveFileLocation,
+).once

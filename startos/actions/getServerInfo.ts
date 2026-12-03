@@ -11,7 +11,7 @@ import {
   readWhitelistedPlayers,
   runConsoleCommand,
 } from '../utils'
-import { activeWorld, listWorlds, worldLabel } from '../worlds'
+import { activeWorld, listWorlds, worldGamePath, worldLabel } from '../worlds'
 
 const item = (name: string, value: string, copyable = false) => ({
   name,
@@ -61,7 +61,9 @@ export const getServerInfo = sdk.Action.withoutInput(
     const { id: worldId, world } = await activeWorld()
     const worlds = await listWorlds()
     // The game prints the running world's seed alone on the last reply line.
-    const liveSeed = (await runConsoleCommand(effects, '/info seed'))
+    const liveSeed = (
+      await runConsoleCommand(effects, '/info seed', worldGamePath(worldId))
+    )
       ?.split('\n')
       .at(-1)
       ?.match(/(-?\d+)\s*$/)?.[1]

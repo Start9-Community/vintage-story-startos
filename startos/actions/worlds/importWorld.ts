@@ -9,6 +9,7 @@ import {
   isSqliteFile,
   newWorldId,
   uploadsDir,
+  worldSelectedMessage,
   worldSubpath,
 } from '../../worlds'
 
@@ -92,7 +93,7 @@ export const importWorld = sdk.Action.withInput(
     return actionMessage(
       i18n('World Imported'),
       input.switchNow
-        ? i18n('The server now runs this world.')
+        ? worldSelectedMessage()
         : i18n(
             'The world is in the list. Choose it with Switch World to play it.',
           ),

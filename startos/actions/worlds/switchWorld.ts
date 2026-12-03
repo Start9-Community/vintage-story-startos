@@ -5,8 +5,8 @@ import { actionMessage } from '../../utils'
 import {
   activeWorld,
   listWorlds,
-  worldFileExistsFor,
   worldLabel,
+  worldSelectedMessage,
 } from '../../worlds'
 
 const { InputSpec, Value } = sdk
@@ -66,15 +66,6 @@ export const switchWorld = sdk.Action.withInput(
           },
         }
     await storeJson.merge(effects, { ...entry, activeWorld: input.world })
-    return actionMessage(
-      i18n('World Switched'),
-      (await worldFileExistsFor(input.world))
-        ? i18n(
-            'The server now runs this world; a running server restarts on it.',
-          )
-        : i18n(
-            'The server now runs this world. It is generated on the next start (right away if the server is running).',
-          ),
-    )
+    return actionMessage(i18n('World Selected'), worldSelectedMessage())
   },
 )

@@ -28,6 +28,7 @@ import {
   watch,
 } from 'node:fs/promises'
 import { type T, utils } from '@start9labs/start-sdk'
+import { appliedSavePath } from './fileModels/serverconfig.json'
 import {
   defaultWorld,
   firstWorldId,
@@ -35,8 +36,10 @@ import {
   storeJson,
   type WorldSettings,
 } from './fileModels/store.json'
+import { i18n } from './i18n'
 import { sdk } from './sdk'
 import {
+  consoleHasReader,
   dataMount,
   mainLogSize,
   readMainLogSince,
@@ -85,6 +88,23 @@ export const activeWorld = async () => activeWorldIn(await storedWorlds.once())
 
 export const activeWorldExists = async () =>
   worldFileExistsFor((await activeWorld()).id)
+
+export const worldSelectedMessage = () =>
+  i18n('The server is set to run this world on its next start.')
+
+const gameStopped = async (effects: T.Effects) => {
+  const status = await sdk.getStatus(effects).once()
+  return (
+    status?.desired.main === 'stopped' &&
+    status.started === null &&
+    !(await consoleHasReader())
+  )
+}
+
+/** Selecting another world does not release the applied save. */
+export const isWorldSaveInUse = async (effects: T.Effects, id: string) =>
+  (await appliedSavePath()) === worldGamePath(id) &&
+  !(await gameStopped(effects))
 
 /**
  * Turns a display name into a file-safe, unused id: lower-case letters,
@@ -234,15 +254,43 @@ export const deleteWorldFiles = async (id: string) => {
   }
 }
 
-/**
- * Makes a consistent copy of a world at `destSubpath` (volume-relative).
- * Returns false when the world is the running one and the game could not be
- * reached to make the copy.
- *
- * - Running world: `/genbackup`, then move the game's copy out of Backups/.
- * - Any other world, or a stopped server: a plain copy (a clean stop folds
- *   the journal into the main file, so the file alone is complete).
- */
+const copyRunningWorld = async (
+  effects: T.Effects,
+  id: string,
+  destination: string,
+): Promise<boolean> => {
+  const listBackups = () =>
+    readdir(sdk.volumes.main.subpath(backupsDir)).catch(() => [] as string[])
+  const before = new Set(await listBackups())
+  const logOffset = await mainLogSize()
+  const sent = await sendConsoleCommands(
+    effects,
+    ['/genbackup'],
+    0,
+    worldGamePath(id),
+  )
+  if (!sent) return false
+
+  for (let i = 0; i < 600; i++) {
+    await sleep(1_000)
+    const made = (await listBackups()).find(
+      (f) => !before.has(f) && f.startsWith(`${id}-`),
+    )
+    if (
+      made &&
+      (await readMainLogSince(logOffset)).includes('Backup complete!')
+    ) {
+      await rename(
+        sdk.volumes.main.subpath(`${backupsDir}/${made}`),
+        destination,
+      )
+      return true
+    }
+  }
+  return false
+}
+
+/** A raw copy never omits an in-use save's journal. */
 export const copyWorld = async (
   effects: T.Effects,
   id: string,
@@ -255,41 +303,16 @@ export const copyWorld = async (
   })
 
   if (id === activeId) {
-    const listBackups = () =>
-      readdir(sdk.volumes.main.subpath(backupsDir)).catch(() => [] as string[])
-    const before = new Set(await listBackups())
-    const logOffset = await mainLogSize()
-    const result = await sendConsoleCommands(effects, ['/genbackup'], 0)
-    if (result === 'sent') {
-      // The game logs "Backup complete!" once its copy is fully written; a
-      // large world can take a while. Only lines logged after our command count.
-      for (let i = 0; i < 600; i++) {
-        await sleep(1_000)
-        const made = (await listBackups()).find(
-          (f) => !before.has(f) && f.startsWith(`${id}-`),
-        )
-        const done = (await readMainLogSince(logOffset)).includes(
-          'Backup complete!',
-        )
-        if (made && done) {
-          await rename(
-            sdk.volumes.main.subpath(`${backupsDir}/${made}`),
-            destination,
-          )
-          return true
-        }
-      }
-      return false
+    if (!(await gameStopped(effects))) {
+      return copyRunningWorld(effects, id, destination)
     }
-    if (result !== 'no-reader') return false
-    const status = await sdk.getStatus(effects).once()
-    if (status?.desired.main !== 'stopped' || status.started !== null) {
-      return false
-    }
-    if (await exists(`${worldSubpath(id)}-wal`)) return false
+  } else if (await isWorldSaveInUse(effects, id)) {
+    return false
   }
 
-  await copyFile(sdk.volumes.main.subpath(worldSubpath(id)), destination)
+  const source = worldSubpath(id)
+  if (await exists(`${source}-wal`)) return false
+  await copyFile(sdk.volumes.main.subpath(source), destination)
   return true
 }
 

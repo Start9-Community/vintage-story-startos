@@ -5,6 +5,7 @@ import { actionError, actionMessage } from '../../utils'
 import {
   deleteWorldFiles,
   hasInactiveWorld,
+  isWorldSaveInUse,
   listWorlds,
   worldLabel,
 } from '../../worlds'
@@ -46,8 +47,8 @@ const inputSpec = async () => {
 
 /**
  * Permanently removes a world that is not the active one: its file, the
- * game's journal files next to it, and its store.json entry. A running server
- * does not hold that file open, so this works in any state.
+ * game's journal files next to it, and its store.json entry. The departing
+ * world remains protected during a switch.
  */
 export const deleteWorld = sdk.Action.withInput(
   'delete-world',
@@ -83,6 +84,12 @@ export const deleteWorld = sdk.Action.withInput(
         i18n(
           'The world the server runs cannot be deleted; switch away from it first.',
         ),
+      )
+    }
+    if (await isWorldSaveInUse(effects, input.world)) {
+      return actionError(
+        i18n('Nothing Was Deleted'),
+        i18n('Wait until the server has switched worlds, then try again.'),
       )
     }
     await deleteWorldFiles(input.world)

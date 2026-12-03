@@ -7,7 +7,7 @@ import {
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
 import { actionMessage } from '../../utils'
-import { newWorldId } from '../../worlds'
+import { newWorldId, worldSelectedMessage } from '../../worlds'
 import { emptyToNull } from '../configureServer'
 
 const { InputSpec, Value } = sdk
@@ -100,9 +100,7 @@ export const newWorld = sdk.Action.withInput(
     return actionMessage(
       i18n('World Created'),
       input.switchNow
-        ? i18n(
-            'The server now runs this world. It is generated on the next start (right away if the server is running).',
-          )
+        ? worldSelectedMessage()
         : i18n(
             'The world is in the list. Choose it with Switch World to play it.',
           ),

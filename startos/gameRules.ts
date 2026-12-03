@@ -23,9 +23,9 @@ import {
   type GameSettings,
   storeJson,
 } from './fileModels/store.json'
-import { activeWorld, worldFileExistsFor } from './worlds'
 import { i18n } from './i18n'
 import { actionError, sendConsoleCommands } from './utils'
+import { activeWorld, worldFileExistsFor, worldGamePath } from './worlds'
 import { playStyles, worldRules } from './worldConfigCatalog'
 
 export type PlayStyle = keyof typeof playStyles
@@ -171,8 +171,9 @@ export const saveGameRules = async (
         effects,
         changes.map(([code, value]) => `/worldconfig ${code} ${value}`),
         300,
+        worldGamePath(id),
       )
-      if (sent !== 'sent') {
+      if (!sent) {
         return {
           version: '1' as const,
           title: i18n('Server Not Reachable'),

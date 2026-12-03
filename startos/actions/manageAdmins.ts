@@ -77,7 +77,7 @@ export const manageAdmins = sdk.Action.withInput(
         ...toAdd.map((name) => playerGrantCommand('admin', name)),
         ...toRemove.map((name) => `/player ${name} role ${defaultRole}`),
       ])
-      if (sent !== 'sent') return consoleNotReady()
+      if (!sent) return consoleNotReady()
       await clearOwnerGrants(effects, toRemove, ['admin'])
 
       const rejected = missingPlayers(toAdd, await readAdmins())

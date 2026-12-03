@@ -135,7 +135,7 @@ const inputSpec = async () => {
     passTimeWhenEmpty: Value.toggle({
       name: i18n('Time Passes With No Players'),
       description: i18n(
-        "On: days, seasons and crops keep advancing while nobody is connected. Off (the game's default): the world pauses until someone joins.",
+        'Applies across worlds. On: days, seasons and crops advance without players. Off (default): the world pauses until someone joins.',
       ),
       default: false,
     }),
@@ -153,7 +153,7 @@ export const editGameRules = sdk.Action.withInput(
   async () => ({
     name: i18n('Game Rules'),
     description: i18n(
-      "The main gameplay rules of the active world, starting from its play style's values: death, health, hunger, creatures, seasons, temporal storms, map, and whether time passes with no players. Once the world exists, the server must be running, and saving a change restarts it so the game applies it.",
+      "Change the active world's gameplay rules or whether time passes on the server without players. Changing an existing world's rules requires a running server. Saving a change restarts a running server.",
     ),
     warning: null,
     allowedStatuses: 'any',

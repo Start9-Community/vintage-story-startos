@@ -5,9 +5,10 @@ import {
   defaultWelcomeMessage,
   defaultWorldName,
   ownerGrantKinds,
+  type StoreSettings,
   storeJson,
 } from '../fileModels/store.json'
-import { playStyleNames, playStyleOf } from '../gameRules'
+import { type PlayStyle, playStyleNames, playStyleOf } from '../gameRules'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import {
@@ -184,6 +185,38 @@ const inputSpec = async () => {
   })
 }
 
+const updateUngeneratedWorld = async (
+  store: StoreSettings,
+  input: { name: string; seed: string | null; playStyle: PlayStyle },
+): Promise<StoreSettings['worlds']> => {
+  const { id, world } = activeWorldIn(store)
+  if (await worldFileExistsFor(id)) return store.worlds
+  const { playStyle } = input
+  return {
+    ...store.worlds,
+    [id]: {
+      ...world,
+      name: input.name.trim(),
+      seed: emptyToNull(input.seed),
+      game: {
+        ...world.game,
+        playStyle,
+        rules: playStyle === playStyleOf(world.game) ? world.game.rules : {},
+      },
+    },
+  }
+}
+
+const updateOwnerAccount = (
+  owner: StoreSettings['owner'],
+  name: string | null,
+): StoreSettings['owner'] => {
+  if (owner.name === name) return owner
+  if (name && owner.name && sameName(name, owner.name))
+    return { ...owner, name }
+  return { ...owner, name, pending: name ? [...ownerGrantKinds] : [] }
+}
+
 /**
  * First World settings only apply before the active world's save exists.
  * Selecting a different preset replaces that world's rule overrides.
@@ -239,42 +272,10 @@ export const configureServer = sdk.Action.withInput(
     await withPlayerChanges(() =>
       storeJson.update(effects, async (store) => {
         if (!store) throw new Error(i18n('store.json not found'))
-        const { id, world } = activeWorldIn(store)
-        const playStyle = input.firstWorld.playStyle
-        const worlds = (await worldFileExistsFor(id))
-          ? store.worlds
-          : {
-              ...store.worlds,
-              [id]: {
-                ...world,
-                name: input.firstWorld.name.trim(),
-                seed: emptyToNull(input.firstWorld.seed),
-                game: {
-                  ...world.game,
-                  playStyle,
-                  rules:
-                    playStyle === playStyleOf(world.game)
-                      ? world.game.rules
-                      : {},
-                },
-              },
-            }
-        const sameOwner =
-          ownerName && store.owner.name
-            ? sameName(ownerName, store.owner.name)
-            : ownerName === store.owner.name
         return {
           ...store,
-          worlds,
-          owner: {
-            ...store.owner,
-            name: ownerName,
-            pending: sameOwner
-              ? store.owner.pending
-              : ownerName
-                ? [...ownerGrantKinds]
-                : [],
-          },
+          worlds: await updateUngeneratedWorld(store, input.firstWorld),
+          owner: updateOwnerAccount(store.owner, ownerName),
           gameVersion: {
             ...store.gameVersion,
             mode: input.gameVersion.selection,

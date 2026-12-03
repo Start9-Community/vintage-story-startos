@@ -13,5 +13,5 @@ bare clone with no workspace, the full guide is at <https://docs.start9.com/pack
 - Once the world exists, world rules live in the world, not in `serverconfig.json`: change them with `/worldconfig` on a running server, then restart (`saveGameRules` in `startos/gameRules.ts`). Writing `WorldConfiguration` then has no effect.
 - Send console commands through `sendConsoleCommands`; the pipe opens before the current world has loaded.
 - Grant Configure Server's account only the pending permissions. The game must resolve the account to a player id; never edit its player files directly.
-- Never copy the active world's `.vcdbs` with a plain file copy while the server runs: part of it is still in the `-wal` journal. Use `copyWorld` (`startos/worlds.ts`), which goes through the game's `/genbackup`.
+- Use `copyWorld` (`startos/worlds.ts`) rather than copying a `.vcdbs` directly; selecting another world does not release the game's open save.
 - Never bake the game server into the image or commit it to the repo, however much faster it would make the first start: the package carries no Anego Studios files on purpose, so it redistributes nothing. `install-vintagestory` downloads the server from Anego's CDN on start.

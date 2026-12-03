@@ -1,6 +1,7 @@
 import { constants, createReadStream } from 'node:fs'
 import { open, readFile, readlink, stat } from 'node:fs/promises'
 import { type healthFns, type T, z } from '@start9labs/start-sdk'
+import { appliedSavePath } from './fileModels/serverconfig.json'
 import { type OwnerGrant, storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
@@ -76,30 +77,44 @@ export const gameServerHealth = async (
   }
 }
 
-/** An open console without a loaded world is `not-ready`. */
+const openConsole = async () => {
+  try {
+    return await open(consolePath, constants.O_WRONLY | constants.O_NONBLOCK)
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException
+    if (code === 'ENOENT' || code === 'ENXIO') return null
+    throw error
+  }
+}
+
+export const consoleHasReader = async () => {
+  const handle = await openConsole()
+  if (!handle) return false
+  await handle.close()
+  return true
+}
+
+/** A supplied save path must match the launch owning the open console. */
 export const sendConsoleCommands = async (
   effects: T.Effects,
   commands: string[],
   delayMs = 2_000,
-): Promise<'sent' | 'no-reader' | 'not-ready'> => {
-  let handle
+  savePath?: string,
+): Promise<boolean> => {
+  const handle = await openConsole()
+  if (!handle) return false
   try {
-    handle = await open(consolePath, constants.O_WRONLY | constants.O_NONBLOCK)
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException
-    if (code === 'ENOENT' || code === 'ENXIO') return 'no-reader'
-    throw error
-  }
-  try {
-    if ((await gameServerHealth(effects)).result !== 'success')
-      return 'not-ready'
+    if ((await gameServerHealth(effects)).result !== 'success') return false
+    if (savePath !== undefined && (await appliedSavePath()) !== savePath) {
+      return false
+    }
     for (const command of commands) {
       await handle.write(`${command}\n`)
       await sleep(delayMs)
     }
-    return 'sent'
+    return true
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EPIPE') return 'not-ready'
+    if ((error as NodeJS.ErrnoException).code === 'EPIPE') return false
     throw error
   } finally {
     await handle.close()
@@ -203,7 +218,7 @@ export const applyOwnerAccount = (effects: T.Effects) =>
       effects,
       pending.map((grant) => playerGrantCommand(grant, name)),
     )
-    if (sent !== 'sent') return
+    if (!sent) return
 
     const confirmed = (
       await Promise.all(
@@ -251,16 +266,13 @@ export const readMainLogSince = async (offset: number) => {
   }
 }
 
-/**
- * Sends one command and returns what the game logged in reply. Null when the
- * server is not running.
- */
 export const runConsoleCommand = async (
   effects: T.Effects,
   command: string,
-): Promise<string | null> => {
+  savePath?: string,
+) => {
   const before = await mainLogSize()
-  if ((await sendConsoleCommands(effects, [command], 1_500)) !== 'sent') {
+  if (!(await sendConsoleCommands(effects, [command], 1_500, savePath))) {
     return null
   }
   return readMainLogSince(before)

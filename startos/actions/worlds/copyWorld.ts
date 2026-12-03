@@ -86,7 +86,7 @@ export const copyWorldAction = sdk.Action.withInput(
       return actionError(
         i18n('Copy Failed'),
         i18n(
-          'The game did not finish copying the running world. Check the logs, or stop the service and try again.',
+          'No copy was made. Wait for the game to finish starting or switching worlds, or check the service logs.',
         ),
       )
     }

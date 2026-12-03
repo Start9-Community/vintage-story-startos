@@ -83,7 +83,7 @@ export const manageWhitelist = sdk.Action.withInput(
         ...toRemove.map((name) => `/whitelist remove ${name}`),
         `/serverconfig whitelistmode ${input.enabled ? 'on' : 'off'}`,
       ])
-      if (sent !== 'sent') return consoleNotReady()
+      if (!sent) return consoleNotReady()
 
       await storeJson.merge(effects, { whitelistEnabled: input.enabled })
       await clearOwnerGrants(effects, toRemove, ['whitelist'])
