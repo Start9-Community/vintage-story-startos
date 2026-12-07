@@ -4,18 +4,13 @@ This policy covers the Vintage Story StartOS package: the code in this repositor
 carries, and how it configures and runs Vintage Story. A vulnerability in Vintage Story itself belongs
 with its upstream project; follow upstream's own security policy.
 
-<!--
-TODO: fill in the contact below, then delete these comments.
-See project-structure.md § SECURITY.md in the packaging guide.
--->
-
 ## Reporting a vulnerability
 
 Email your report privately, never in a public issue, pull request or discussion:
 
-<!-- TODO: an address you read, and the fingerprint and location of an OpenPGP key if you have one. -->
-
-- Email:
+- Email: strangetape@gmail.com
+- OpenPGP key fingerprint: FC554A7A4E29B3A4323832CA51CDBBE86B081D72
+- OpenPGP key: https://keys.openpgp.org/search?q=strangetape@gmail.com
 
 Include:
 
