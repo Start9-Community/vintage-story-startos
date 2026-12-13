@@ -348,6 +348,135 @@ export const isSqliteFile = async (subpath: string) => {
   }
 }
 
+// Copy World saves into this folder of a shared volume.
+export const sharedFolder = 'vintage-story'
+const sharedMount = '/mnt/shared'
+
+/**
+ * Runs `fn` in a temporary subcontainer holding the main volume at
+ * `dataMount` and a granted shared volume at `sharedMount`. `fn` gets a
+ * command runner returning stdout. Null when the volume is offline; a revoked
+ * grant or a failing command rejects.
+ */
+export const withSharedVolume = <R>(
+  effects: T.Effects,
+  id: string,
+  readonly: boolean,
+  fn: (run: (command: string[]) => Promise<string>) => Promise<R>,
+): Promise<R | null> =>
+  sdk.SubContainer.withTemp(
+    effects,
+    { imageId: 'vintage-story' },
+    sdk.Mounts.of().mountVolume({
+      volume: sdk.volumes.main,
+      subpath: null,
+      mountpoint: dataMount,
+      readonly: false,
+    }),
+    'shared-volume',
+    async (sub) => {
+      const outcome = await sub.tryMountSharedVolume({
+        id,
+        mountpoint: sharedMount,
+        subpath: null,
+        readonly,
+      })
+      if (outcome.kind === 'unavailable') return null
+      return fn(async (command) =>
+        String(
+          (await sub.execFail(command, { user: 'root', timeout: null })).stdout,
+        ),
+      )
+    },
+  )
+
+/** Copies a world file from the main volume into `sharedFolder`. */
+export const saveToSharedVolume = (
+  effects: T.Effects,
+  id: string,
+  sourceSubpath: string,
+  fileName: string,
+) =>
+  withSharedVolume(effects, id, false, (run) =>
+    // Written under a temporary name first: a half-copied file is never
+    // mistaken for a world.
+    run([
+      'sh',
+      '-c',
+      'mkdir -p "$1" && cp "$2" "$1/$3.part" && mv -f "$1/$3.part" "$1/$3"',
+      'sh',
+      `${sharedMount}/${sharedFolder}`,
+      `${dataMount}/${sourceSubpath}`,
+      fileName,
+    ]),
+  )
+
+/** Copies a world file from a shared volume into the main volume. */
+export const loadFromSharedVolume = (
+  effects: T.Effects,
+  id: string,
+  relativePath: string,
+  destSubpath: string,
+) =>
+  withSharedVolume(effects, id, true, (run) =>
+    run([
+      'cp',
+      `${sharedMount}/${relativePath}`,
+      `${dataMount}/${destSubpath}`,
+    ]),
+  )
+
+/**
+ * The .vcdbs files on the granted shared volumes, up to three folders deep,
+ * keyed for a select field (see `parseSharedFileKey`). Offline or unreadable
+ * volumes are skipped.
+ */
+export const listSharedWorldFiles = async (effects: T.Effects) => {
+  const files: Record<string, string> = {}
+  for (const grant of await sdk.getSharedVolumes(effects).once()) {
+    if (grant.availability === 'unavailable') continue
+    const found = await withSharedVolume(effects, grant.id, true, (run) =>
+      run([
+        'find',
+        sharedMount,
+        '-maxdepth',
+        '3',
+        '-type',
+        'f',
+        '-name',
+        `*${saveExtension}`,
+        '-not',
+        '-path',
+        '*/.*',
+      ]),
+    ).catch(() => null)
+    for (const line of (found ?? '').split('\n').sort()) {
+      const relativePath = line.slice(sharedMount.length + 1)
+      if (!line.startsWith(`${sharedMount}/`) || !relativePath) continue
+      files[JSON.stringify([grant.id, relativePath])] =
+        `${grant.name}/${relativePath}`
+    }
+  }
+  return files
+}
+
+/** The volume id and path a `listSharedWorldFiles` key names, or null. */
+export const parseSharedFileKey = (key: string) => {
+  try {
+    const [id, relativePath] = JSON.parse(key) as unknown[]
+    if (
+      typeof id !== 'string' ||
+      typeof relativePath !== 'string' ||
+      relativePath.split('/').some((part) => part === '..' || part === '')
+    ) {
+      return null
+    }
+    return { id, relativePath }
+  } catch {
+    return null
+  }
+}
+
 /** Creates the package's scratch directories (uploads need their parent). */
 export const ensureScratchDirs = async () => {
   for (const dir of [exportsDir, uploadsDir, savesDir]) {

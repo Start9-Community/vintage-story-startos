@@ -79,8 +79,10 @@ Package-owned files inside it:
 - `start9/server/` — the downloaded game server: `<version>/` (the unpacked release), `current` (a link to the one to run), `status` (what the download step is doing, read by the **Game Files** health check), and `download.tar.gz` while a download runs. Not backed up.
 - `start9/store.json` — the settings StartOS actions write (see [File Models](#file-models)).
 - `start9/console` — the console pipe; exists only while the server runs.
-- `start9/exports/` — files being handed to the browser (**Copy World** downloads); StartOS deletes each one once delivered.
-- `start9/uploads/` — files arriving from the browser (**Import World**, a rules file for **Game Rules (JSON)**); each is checked, then moved into place or deleted.
+- `start9/exports/` — files being handed to the browser (**Copy World** downloads) or to a shared volume; StartOS deletes each download once delivered, and a shared-volume copy is deleted once written.
+- `start9/uploads/` — files arriving from the browser or a shared volume (**Import World**, a rules file for **Game Rules (JSON)**); each is checked, then moved into place or deleted.
+
+**Shared volumes.** The manifest declares `sharedVolumes: true`, so a user can grant the service drives or network shares. Nothing mounts them while the game runs: **Copy World** and **Import World** mount the chosen one, at `/mnt/shared` in a temporary `shared-volume` subcontainer beside `/data`, only for the copy (`withSharedVolume` in `startos/worlds.ts`). Copy World writes into a `vintage-story/` folder at the volume's root (as `<file>.part`, renamed when complete); Import World lists `.vcdbs` files up to three folders deep, skipping hidden ones, and reads volumes read-only. An offline volume answers "Shared Volume Offline"; the game is not affected. A StartOS backup of this service does not include shared volumes.
 
 **Worlds.** Each world is one SQLite file, `Saves/<id>.vcdbs`, where `<id>` is a lower-case, dash-separated name the package derives from the world's display name (`default` for the first world, the game's own default file name). The server runs one world. `activeWorld` selects the save for the next start; `WorldConfig.SaveFileLocation` holds the save applied to the game. During a switch these can differ until the old game process exits. While the server runs, the game also keeps `<file>-wal` and `<file>-shm` journal files next to the active world; a clean stop folds them back in. A `Saves/*.vcdbs` file copied in by hand appears in the world list too.
 
@@ -140,9 +142,9 @@ One interface, for the game protocol.
 
 | Interface id | Type  | Port  | Protocol | Purpose                                     |
 | ------------ | ----- | ----- | -------- | ------------------------------------------- |
-| `game`       | `p2p` | 42420 | TCP      | The address players enter under Multiplayer |
+| `game`       | `p2p` | 42420 | TCP, UDP | The address players enter under Multiplayer |
 
-The server also binds UDP 42420, but a single StartOS port binding forwards TCP only; the UDP channel is not reachable from outside. The game handles this itself: when no UDP arrives from a client it logs `UDP: Server did not receive any UDP packets from Client N, telling the client to send positions over TCP.` and play continues over TCP. That line is expected, not a fault.
+The binding forwards both TCP and UDP on 42420; the game sends player positions over UDP. If a client's UDP does not get through (a network that blocks it), the game logs `UDP: Server did not receive any UDP packets from Client N, telling the client to send positions over TCP.` and play continues over TCP.
 
 Outbound, the server must reach Anego Studios' account servers: every joining player is verified there (`VerifyPlayerAuth`), and **Manage Whitelist** / **Manage Admins** resolve names there. Without internet access nobody can join.
 
@@ -171,9 +173,9 @@ Thirteen actions in five groups (Setup, Worlds, Game, Players, Info). All of the
 
 **New World** — add a world with its own name, optional seed (empty = random), play style and, optionally, a rules JSON document (the same format as **Game Rules (JSON)**, checked the same way; its `playStyle` replaces the selected one, and creation-only rules can be set here). Adds an entry to `store.json`; the world's id comes from the name, with `-2`, `-3`… added when taken. With _Play It Now_ (on by default) it also becomes the active world, which restarts a running server and generates it; otherwise it waits in the list. Nothing is generated until the server runs it.
 
-**Copy World** — copy a generated world, kept _On the server_, _Downloaded_ as a `.vcdbs` file, or _Both_. For a running world, the action sends `/genbackup` and looks for `Backup complete!` and a new file in `Backups/` before moving the file into place. The wait ends on a service restart or after a 90-second budget. The game can still leave its own backup in `Backups/` after the action stops waiting. Only a save that is not in use and has no WAL is copied directly. During a switch, Copy World does not copy the departing save until it is released. A world-rule change sent with `/worldconfig` but not yet applied by a restart is not in a hot copy (observed: the copy holds the rule's previous value); **Game Rules** restarts right after sending, so this only concerns `/worldconfig` typed by hand. A copy kept on the server becomes a world of its own, _"<name> (copy <date>)"_, with the original's settings, so going back to it is **Switch World**. A download-only copy is removed once delivered. Fails with "Copy Failed" during startup or a switch, if a hot copy is interrupted or takes too long, or if a raw copy would omit a WAL file. It is not a StartOS backup: StartOS backups already contain every world; this is for named snapshots and for taking a world home.
+**Copy World** — copy a generated world, kept _On the server_, _Downloaded_ as a `.vcdbs` file, _Both_, or saved to a _Shared volume_ (one entry per volume granted read/write) as `vintage-story/<id>-<date>.vcdbs`. For a running world, the action sends `/genbackup` and looks for `Backup complete!` and a new file in `Backups/` before moving the file into place. The wait ends on a service restart or after a 90-second budget. The game can still leave its own backup in `Backups/` after the action stops waiting. Only a save that is not in use and has no WAL is copied directly. During a switch, Copy World does not copy the departing save until it is released. A world-rule change sent with `/worldconfig` but not yet applied by a restart is not in a hot copy (observed: the copy holds the rule's previous value); **Game Rules** restarts right after sending, so this only concerns `/worldconfig` typed by hand. A copy kept on the server becomes a world of its own, _"<name> (copy <date>)"_, with the original's settings, so going back to it is **Switch World**. A download-only copy is removed once delivered. A shared-volume copy answers "Shared Volume Offline" when the drive or share is unreachable, and "Copy Failed" with the error when writing fails. Fails with "Copy Failed" during startup or a switch, if a hot copy is interrupted or takes too long, or if a raw copy would omit a WAL file. It is not a StartOS backup: StartOS backups already contain every world; this is for named snapshots and for taking a world home.
 
-**Import World** — upload a `.vcdbs` file (a **Copy World** download, or a singleplayer world from the game's `Saves` folder) under a name of your choice. The file must start with the SQLite 3 header; otherwise it is deleted and the action answers "Not a World File". It is then moved to `Saves/<id>.vcdbs` and gets an entry with `rulesKnown: false`. With _Play It Now_ (on by default) it becomes the active world (restarting a running server). A world from another game version, or one that needs mods this server lacks, may not load: the game's log then says why.
+**Import World** — upload a `.vcdbs` file (a **Copy World** download, or a singleplayer world from the game's `Saves` folder), or pick one under _Source_ from the granted shared volumes, under a name of your choice. A shared-volume file is copied to `start9/uploads/` first ("Shared Volume Offline" or "Import Failed" if that fails); choosing _The file uploaded below_ with no file answers "No File Chosen". The file must start with the SQLite 3 header; otherwise it is deleted and the action answers "Not a World File". It is then moved to `Saves/<id>.vcdbs` and gets an entry with `rulesKnown: false`. With _Play It Now_ (on by default) it becomes the active world (restarting a running server). A world from another game version, or one that needs mods this server lacks, may not load: the game's log then says why.
 
 **Delete World** — permanently remove a world that is neither selected nor in use by the departing game: its file, its `-wal`/`-shm` files and its `store.json` entry. The active world is not offered, and the action is disabled ("There is no other world to delete.") while the active world is the only one. The confirmation field must read `DELETE`; anything else answers "Nothing Was Deleted". Answers "World Deleted". There is no undo except a copy made beforehand or a StartOS backup.
 
@@ -220,19 +222,18 @@ Two checks.
 
 The `main` volume is copied except `start9/server/` (the downloaded game server, `exclude` in `startos/backups.ts`), so a backup holds every world, not only the active one, and not the 320 MB of game files.
 
-StartOS stops the service before a backup; the stop sends `/stop`, so the game writes the world and merges its SQLite journal before the copy starts. The backup therefore holds consistent worlds, the config, player data, mods and logs. A restored instance downloads the game server on its first start (internet needed), then starts with the same active world and the same world list; nothing else is needed.
+StartOS stops the service before a backup; the stop sends `/stop`, so the game writes the world and merges its SQLite journal before the copy starts. The backup therefore holds consistent worlds, the config, player data, mods and logs. A restored instance downloads the game server on its first start (internet needed), then starts with the same active world and the same world list; nothing else is needed. Shared volumes are not part of it: StartOS backs them up separately, and a restored one must be granted again.
 
 ## Limitations and Differences
 
 1. **x86_64 only.** There is no ARM build of the server.
 2. **Internet needed to start the first time** (and after a restore), to download the game server. Afterwards the server starts offline on its installed release, though players still need internet to be verified.
-3. **TCP only through StartOS.** The game's UDP channel on port 42420 is not forwarded; clients fall back to sending positions over TCP, which the game does on its own.
-4. **One world at a time.** The package keeps several worlds, but the server runs only the active one; players all join that world. Switching restarts the server.
-5. **Package-owned keys revert.** The `serverconfig.json` keys listed in [File Models](#file-models) are re-applied on every start; in-game `/serverconfig` changes to them do not survive a restart.
-6. **No mod management, web console, or RCON.** Run Console Command covers one-off server commands. Mods can only be added by copying them into `Mods/` in the volume with shell access, while the service is stopped.
-7. **Imported worlds' rules are not known.** For a world the package did not create, Game Rules and Game Rules (JSON) start from the play style's values rather than the world's real ones, and Get Server Info shows the play style as _Unknown_. The world itself keeps its own rules.
-8. **World rules changed in game are invisible to the package.** A `/worldconfig` typed in game (or through Run Console Command) changes the world, but Game Rules keeps showing the value the package last set and would send its own on the next change of that rule.
-9. **The server is not advertised** on the public server list (the game's own default); `/serverconfig advertise on` in game changes that and persists.
+3. **One world at a time.** The package keeps several worlds, but the server runs only the active one; players all join that world. Switching restarts the server.
+4. **Package-owned keys revert.** The `serverconfig.json` keys listed in [File Models](#file-models) are re-applied on every start; in-game `/serverconfig` changes to them do not survive a restart.
+5. **No mod management, web console, or RCON.** Run Console Command covers one-off server commands. Mods can only be added by copying them into `Mods/` in the volume with shell access, while the service is stopped.
+6. **Imported worlds' rules are not known.** For a world the package did not create, Game Rules and Game Rules (JSON) start from the play style's values rather than the world's real ones, and Get Server Info shows the play style as _Unknown_. The world itself keeps its own rules.
+7. **World rules changed in game are invisible to the package.** A `/worldconfig` typed in game (or through Run Console Command) changes the world, but Game Rules keeps showing the value the package last set and would send its own on the next change of that rule.
+8. **The server is not advertised** on the public server list (the game's own default); `/serverconfig advertise on` in game changes that and persists.
 
 ## Quick Reference for AI Consumers
 
@@ -243,6 +244,7 @@ architectures: [x86_64]
 subcontainers: [vintage-story-sub]
 volumes:
   main: /data
+shared_volumes: optional; mounted only by copy-world and import-world, at /mnt/shared
 file_models:
   - start9/store.json
   - serverconfig.json

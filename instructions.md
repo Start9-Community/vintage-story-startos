@@ -50,9 +50,20 @@ The server plays one world at a time, the _active_ world. The others wait, untou
 
 - **New World** — create a world with its own name, seed (leave empty for a random one) and play style. With **Play It Now** on, the server switches to it right away and generates it (a running server restarts); with it off, the world waits in the list. You can also paste the text of **Game Rules (JSON)** from another world to start the new one with the same rules.
 - **Switch World** — choose which world the server loads next. A running server restarts on it; wait for **Game Server** to be ready before changing that world’s rules.
-- **Copy World** — make a copy of a world before trying something risky, or to take it home. **On the server** adds the copy to the world list, so going back to it is just **Switch World**. **Download** gives you a `.vcdbs` file for your computer. Copying the world being played does not disconnect anyone. Wait for any restart to finish before copying. If a large world does not copy while running, stop the service and try again. Your StartOS backups already include every world; this is for extra copies.
-- **Import World** — upload a `.vcdbs` world file: one you downloaded with **Copy World**, or a singleplayer world from the `Saves` folder of the game on your computer. A world made with another game version, or with mods this server does not have, may not load; keep your original file.
+- **Copy World** — make a copy of a world before trying something risky, or to take it home. **On the server** adds the copy to the world list, so going back to it is just **Switch World**. **Download** gives you a `.vcdbs` file for your computer. **Shared volume** saves the file on a drive or network share (see below). Copying the world being played does not disconnect anyone. Wait for any restart to finish before copying. If a large world does not copy while running, stop the service and try again. Your StartOS backups already include every world; this is for extra copies.
+- **Import World** — upload a `.vcdbs` world file: one you downloaded with **Copy World**, or a singleplayer world from the `Saves` folder of the game on your computer. Or choose, under **Source**, a world file found on a shared volume. A world made with another game version, or with mods this server does not have, may not load; keep your original file.
 - **Delete World** — permanently delete a world other than the one selected or still in use. Type `DELETE` to confirm. This cannot be undone, so make a copy first if you may want it back. It is unavailable while you have only one world.
+
+### World copies on a drive or network share
+
+You can keep world copies on an external drive or a network share (NAS), where you can also open them from your computer.
+
+1. In StartOS, open **System → Shared Volumes** and add the drive or share as a volume, if it is not one already.
+2. On Vintage Story's **Shared Volumes** page, give it **Read/write** access. **Read** is enough to import worlds but not to save copies.
+3. In **Copy World**, choose **Shared volume: <its name>**. The copy is saved in a `vintage-story` folder on the volume.
+4. To bring a copy back, open **Import World** and pick the file under **Source**.
+
+If the drive or share is disconnected, the action says so and the game keeps running. Your StartOS backups of Vintage Story do not include shared volumes: back the volume up on its own.
 
 ### Game settings (the **Game** group)
 
@@ -63,7 +74,6 @@ The server plays one world at a time, the _active_ world. The others wait, untou
 
 ## Limitations
 
-- Only TCP is forwarded to the game server. The game notices the missing UDP channel and switches to TCP by itself, so you have nothing to do.
 - The first start, and the first start after restoring a backup, need internet access to download the game server.
 - Mods are not managed by the package yet.
 - For a world you imported, the package does not know the rules it was created with: **Game Rules** shows the play style's usual values instead, and **Get Server Info** shows the play style as unknown. The world itself keeps its own rules.
