@@ -412,12 +412,15 @@ const restrictSharedMount = async (
     { signal },
   )
   if (
-    stdout.trim().split('\n').some((line) => {
-      const flags = line.split(',')
-      return (
-        !flags.includes('nosymfollow') || (readonly && !flags.includes('ro'))
-      )
-    })
+    stdout
+      .trim()
+      .split('\n')
+      .some((line) => {
+        const flags = line.split(',')
+        return (
+          !flags.includes('nosymfollow') || (readonly && !flags.includes('ro'))
+        )
+      })
   ) {
     throw new Error('Could not restrict the shared volume mount')
   }
@@ -435,7 +438,7 @@ const runOnSharedVolume = (
   }: {
     readonly: boolean
     command: string[]
-    mounts?: ReturnType<typeof scratchMount>
+    mounts?: ReturnType<typeof scratchMount> | null
     abort?: AbortSignal
   },
 ): Promise<string | null> => {

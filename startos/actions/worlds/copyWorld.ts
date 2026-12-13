@@ -77,7 +77,8 @@ const copyToSharedVolume = async (
 ) => {
   const copyToken = randomUUID()
   const copyPath = `${exportsDir}/${copyToken}${saveExtension}`
-  const fileName = `${worldId}-${fileStamp()}-${copyToken}${saveExtension}`
+  // Uniqueness only avoids a refused copy: saveToSharedVolume never overwrites.
+  const fileName = `${worldId}-${fileStamp()}-${copyToken.slice(0, 8)}${saveExtension}`
   try {
     if (!(await copyWorld(effects, worldId, copyPath))) return worldNotCopied()
     const saved = await saveToSharedVolume(
