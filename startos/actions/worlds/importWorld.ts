@@ -9,17 +9,15 @@ import {
   isSqliteFile,
   listSharedWorldFiles,
   loadFromSharedVolume,
+  newUploadPath,
   newWorldId,
-  parseSharedFileKey,
-  uploadsDir,
+  saveExtension,
+  sharedVolumeOffline,
   worldSelectedMessage,
   worldSubpath,
 } from '../../worlds'
 
 const { InputSpec, Value } = sdk
-
-// Where the uploaded world lands before it is checked and moved into Saves/.
-const uploadSubpath = `${uploadsDir}/import.vcdbs`
 
 // Built when the form opens: the upload needs a prepared slot, and the shared
 // volumes are searched for world files.
@@ -44,9 +42,9 @@ const inputSpec = async ({ effects }: { effects: T.Effects }) => {
       ),
       uploadId: await sdk.prepareUpload(effects, {
         volume: 'main',
-        path: uploadSubpath,
+        path: newUploadPath(saveExtension),
       }),
-      extensions: ['.vcdbs'],
+      extensions: [saveExtension],
       required: false,
     }),
     name: Value.text({
@@ -88,69 +86,53 @@ export const importWorld = sdk.Action.withInput(
   inputSpec,
   async () => null,
   async ({ effects, input }) => {
-    let uploaded: string
-    if (input.source === 'upload') {
-      if (!input.file) {
-        return actionError(
-          i18n('No File Chosen'),
-          i18n(
-            'Upload a world file, or choose one from a shared volume under Source.',
-          ),
-        )
-      }
-      uploaded = input.file.path
-    } else {
-      const shared = parseSharedFileKey(input.source)
-      if (!shared) {
-        return actionError(i18n('Not a World File'), input.source)
-      }
-      uploaded = uploadSubpath
-      const loaded = await loadFromSharedVolume(
-        effects,
-        shared.id,
-        shared.relativePath,
-        uploaded,
-      ).then(
-        (r) => (r === null ? 'offline' : 'loaded'),
-        (e: unknown) => String(e),
-      )
-      if (loaded === 'offline') {
-        return actionError(
-          i18n('Shared Volume Offline'),
-          i18n(
-            'The shared volume could not be reached. Check that its drive or network share is connected, then try again.',
-          ),
-        )
-      }
-      if (loaded !== 'loaded') {
-        await rm(sdk.volumes.main.subpath(uploaded), { force: true })
-        return actionError(i18n('Import Failed'), loaded)
-      }
-    }
-    if (!(await isSqliteFile(uploaded))) {
-      await rm(sdk.volumes.main.subpath(uploaded), { force: true })
+    const uploadPath = input.file?.path
+    const fromShare = input.source !== 'upload'
+    const staged = fromShare ? newUploadPath(saveExtension) : uploadPath
+    if (!staged) {
       return actionError(
-        i18n('Not a World File'),
-        i18n('This file is not a Vintage Story world (.vcdbs).'),
+        i18n('No File Chosen'),
+        i18n(
+          'Upload a world file, or choose one from a shared volume under Source.',
+        ),
       )
     }
-    const name = input.name.trim()
-    const id = await newWorldId(name)
-    await rename(
-      sdk.volumes.main.subpath(uploaded),
-      sdk.volumes.main.subpath(worldSubpath(id)),
-    )
-    await storeJson.merge(effects, {
-      ...(input.switchNow ? { activeWorld: id } : {}),
-      worlds: { [id]: { ...defaultWorld, name, rulesKnown: false } },
-    })
-    return actionMessage(
-      i18n('World Imported'),
-      input.switchNow
-        ? worldSelectedMessage()
-        : i18n(
-            'The world is in the list. Choose it with Switch World to play it.',
-          ),
-    )
+    try {
+      if (fromShare) {
+        const loaded = await loadFromSharedVolume(effects, input.source, staged)
+        if (loaded === null) return sharedVolumeOffline()
+      }
+      if (!(await isSqliteFile(staged))) {
+        return actionError(
+          i18n('Not a World File'),
+          i18n('This file is not a Vintage Story world (.vcdbs).'),
+        )
+      }
+      const name = input.name.trim()
+      const id = await newWorldId(name)
+      await rename(
+        sdk.volumes.main.subpath(staged),
+        sdk.volumes.main.subpath(worldSubpath(id)),
+      )
+      await storeJson.merge(effects, {
+        ...(input.switchNow ? { activeWorld: id } : {}),
+        worlds: { [id]: { ...defaultWorld, name, rulesKnown: false } },
+      })
+      return actionMessage(
+        i18n('World Imported'),
+        input.switchNow
+          ? worldSelectedMessage()
+          : i18n(
+              'The world is in the list. Choose it with Switch World to play it.',
+            ),
+      )
+    } catch (error) {
+      return actionError(i18n('Import Failed'), String(error))
+    } finally {
+      await rm(sdk.volumes.main.subpath(staged), { force: true })
+      if (uploadPath && uploadPath !== staged) {
+        await rm(sdk.volumes.main.subpath(uploadPath), { force: true })
+      }
+    }
   },
 )

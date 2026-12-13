@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import type { T } from '@start9labs/start-sdk'
 import { storeJson } from '../../fileModels/store.json'
@@ -11,8 +12,10 @@ import {
   exportsDir,
   listWorlds,
   newWorldId,
+  saveExtension,
   saveToSharedVolume,
   sharedFolder,
+  sharedVolumeOffline,
   worldLabel,
   worldSubpath,
 } from '../../worlds'
@@ -57,6 +60,45 @@ const inputSpec = async ({ effects }: { effects: T.Effects }) => {
 }
 
 const stamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ')
+const fileStamp = () => stamp().replace(/[ :]/g, '-')
+
+const worldNotCopied = () =>
+  actionError(
+    i18n('Copy Failed'),
+    i18n(
+      'No copy was made. Wait for the game to finish starting or switching worlds, or check the service logs.',
+    ),
+  )
+
+const copyToSharedVolume = async (
+  effects: T.Effects,
+  sharedId: string,
+  worldId: string,
+) => {
+  const copyToken = randomUUID()
+  const copyPath = `${exportsDir}/${copyToken}${saveExtension}`
+  const fileName = `${worldId}-${fileStamp()}-${copyToken}${saveExtension}`
+  try {
+    if (!(await copyWorld(effects, worldId, copyPath))) return worldNotCopied()
+    const saved = await saveToSharedVolume(
+      effects,
+      sharedId,
+      copyPath,
+      fileName,
+    )
+    if (saved === null) return sharedVolumeOffline()
+    return {
+      version: '1' as const,
+      title: i18n('World Copied'),
+      message: `${i18n('The copy is saved on the shared volume, in this folder:')} ${sharedFolder}/${fileName}`,
+      result: null,
+    }
+  } catch (error) {
+    return actionError(i18n('Copy Failed'), String(error))
+  } finally {
+    await rm(sdk.volumes.main.subpath(copyPath), { force: true })
+  }
+}
 
 /**
  * Copies a world (startos/worlds.ts `copyWorld`): the running one through the
@@ -92,23 +134,22 @@ export const copyWorldAction = sdk.Action.withInput(
       )
     }
     await ensureScratchDirs()
-    const sharedId = input.destination.startsWith(sharedPrefix)
-      ? input.destination.slice(sharedPrefix.length)
-      : null
-    const keep = input.destination === 'server' || input.destination === 'both'
+    if (input.destination.startsWith(sharedPrefix)) {
+      return copyToSharedVolume(
+        effects,
+        input.destination.slice(sharedPrefix.length),
+        source.id,
+      )
+    }
+    const keep = input.destination !== 'download'
     const name = `${source.name} (${i18n('copy')} ${stamp()})`
     const copyId = keep ? await newWorldId(name) : null
     const copyPath = copyId
       ? worldSubpath(copyId)
-      : `${exportsDir}/${source.id}-${Date.now()}.vcdbs`
+      : `${exportsDir}/${randomUUID()}${saveExtension}`
 
     if (!(await copyWorld(effects, source.id, copyPath))) {
-      return actionError(
-        i18n('Copy Failed'),
-        i18n(
-          'No copy was made. Wait for the game to finish starting or switching worlds, or check the service logs.',
-        ),
-      )
+      return worldNotCopied()
     }
 
     if (copyId) {
@@ -120,36 +161,6 @@ export const copyWorldAction = sdk.Action.withInput(
           },
         },
       })
-    }
-
-    const fileName = `${source.id}-${stamp().replace(/[ :]/g, '-')}.vcdbs`
-
-    if (sharedId) {
-      const saved = await saveToSharedVolume(
-        effects,
-        sharedId,
-        copyPath,
-        fileName,
-      ).then(
-        (r) => (r === null ? 'offline' : 'saved'),
-        (e: unknown) => String(e),
-      )
-      await rm(sdk.volumes.main.subpath(copyPath), { force: true })
-      if (saved === 'offline') {
-        return actionError(
-          i18n('Shared Volume Offline'),
-          i18n(
-            'The shared volume could not be reached. Check that its drive or network share is connected, then try again.',
-          ),
-        )
-      }
-      if (saved !== 'saved') return actionError(i18n('Copy Failed'), saved)
-      return {
-        version: '1',
-        title: i18n('World Copied'),
-        message: `${i18n('The copy is saved on the shared volume, in this folder:')} ${sharedFolder}/${fileName}`,
-        result: null,
-      }
     }
 
     if (input.destination === 'server') {
@@ -166,7 +177,7 @@ export const copyWorldAction = sdk.Action.withInput(
       volume: 'main',
       path: copyPath,
       mime: 'application/octet-stream',
-      filename: fileName,
+      filename: `${source.id}-${fileStamp()}${saveExtension}`,
     })
     return {
       version: '1',

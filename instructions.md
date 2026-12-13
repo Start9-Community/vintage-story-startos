@@ -60,10 +60,10 @@ You can keep world copies on an external drive or a network share (NAS), where y
 
 1. In StartOS, open **System → Shared Volumes** and add the drive or share as a volume, if it is not one already.
 2. On Vintage Story's **Shared Volumes** page, give it **Read/write** access. **Read** is enough to import worlds but not to save copies.
-3. In **Copy World**, choose **Shared volume: <its name>**. The copy is saved in a `vintage-story` folder on the volume.
-4. To bring a copy back, open **Import World** and pick the file under **Source**.
+3. In **Copy World**, choose **Shared volume: <its name>**. Each copy gets its own file in the `vintage-story` folder on the volume.
+4. To bring a copy back, open **Import World** and pick the file under **Source**. If the file is a symbolic link, put a copy of the actual file on the volume instead.
 
-If the drive or share is disconnected, the action says so and the game keeps running. Your StartOS backups of Vintage Story do not include shared volumes: back the volume up on its own.
+If a share is offline or too slow to list, you can still upload a file in **Import World**. Reconnect the share and reopen the form to list its files again. Your StartOS backups of Vintage Story do not include shared volumes: back the volume up on its own.
 
 ### Game settings (the **Game** group)
 

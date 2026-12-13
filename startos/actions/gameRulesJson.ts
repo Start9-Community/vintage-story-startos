@@ -9,12 +9,9 @@ import {
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import { actionError } from '../utils'
-import { activeWorld, ensureScratchDirs, uploadsDir } from '../worlds'
+import { activeWorld, ensureScratchDirs, newUploadPath } from '../worlds'
 
 const { InputSpec, Value } = sdk
-
-// Where an uploaded rules file lands (volume-relative); read, then deleted.
-const uploadSubpath = `${uploadsDir}/game-rules.json`
 
 /**
  * All 64 world rules of the active world as one JSON document, either pasted
@@ -49,7 +46,7 @@ export const gameRulesJson = sdk.Action.withInput(
         ),
         uploadId: await sdk.prepareUpload(effects, {
           volume: 'main',
-          path: uploadSubpath,
+          path: newUploadPath('.json'),
           maxSize: 1024 * 1024,
         }),
         extensions: ['.json'],

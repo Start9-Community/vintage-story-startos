@@ -15,6 +15,8 @@
  *   Backups/<id>-<date>.vcdbs and logs "Backup complete!". That is how the
  *   running world is copied; any other world is a plain file copy.
  */
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import {
   access,
@@ -27,6 +29,8 @@ import {
   stat,
   watch,
 } from 'node:fs/promises'
+import { basename } from 'node:path'
+import { promisify } from 'node:util'
 import { type T, utils } from '@start9labs/start-sdk'
 import { appliedSavePath } from './fileModels/serverconfig.json'
 import {
@@ -39,6 +43,7 @@ import {
 import { i18n } from './i18n'
 import { sdk } from './sdk'
 import {
+  actionError,
   consoleHasReader,
   dataMount,
   mainLogSize,
@@ -48,11 +53,15 @@ import {
 } from './utils'
 
 export const savesDir = 'Saves'
-const saveExtension = '.vcdbs'
+export const saveExtension = '.vcdbs'
 const backupsDir = 'Backups'
 // Package-owned scratch space for files going to or coming from the browser.
 export const exportsDir = 'start9/exports'
 export const uploadsDir = 'start9/uploads'
+
+/** An upload path reserved for one form or one shared-volume import. */
+export const newUploadPath = (extension: string) =>
+  `${uploadsDir}/${randomUUID()}${extension}`
 
 /** Volume-relative path of a world's file. */
 export const worldSubpath = (id: string) => `${savesDir}/${id}${saveExtension}`
@@ -348,33 +357,100 @@ export const isSqliteFile = async (subpath: string) => {
   }
 }
 
-// Copy World saves into this folder of a shared volume.
 export const sharedFolder = 'vintage-story'
 const sharedMount = '/mnt/shared'
+const sharedFileDepth = 4
+// StartOS gives the whole action form 30 seconds.
+const sharedScanBudgetMs = 10_000
+const exec = promisify(execFile)
 
-/**
- * Runs `fn` in a temporary subcontainer holding the main volume at
- * `dataMount` and a granted shared volume at `sharedMount`. `fn` gets a
- * command runner returning stdout. Null when the volume is offline; a revoked
- * grant or a failing command rejects.
- */
-export const withSharedVolume = <R>(
+export const sharedVolumeOffline = () =>
+  actionError(
+    i18n('Shared Volume Offline'),
+    i18n(
+      'The shared volume could not be reached. Check that its drive or network share is connected, then try again.',
+    ),
+  )
+
+const scratchMount = (subpath: string, readonly: boolean) =>
+  sdk.Mounts.of().mountVolume({
+    volume: sdk.volumes.main,
+    subpath,
+    mountpoint: dataMount,
+    readonly,
+  })
+
+// Shared world paths never follow symlinks, even while the volume changes.
+const restrictSharedMount = async (
+  mountpoint: string,
+  readonly: boolean,
+  signal: AbortSignal,
+) => {
+  await exec(
+    'mount',
+    [
+      '--internal-only',
+      '-o',
+      `remount,bind,${readonly ? 'ro=recursive,' : ''}nosymfollow=recursive`,
+      '--target',
+      mountpoint,
+    ],
+    { signal },
+  )
+  const { stdout } = await exec(
+    'findmnt',
+    [
+      '--uniq',
+      '--submounts',
+      '--noheadings',
+      '--raw',
+      '--output',
+      'VFS-OPTIONS',
+      '--mountpoint',
+      mountpoint,
+    ],
+    { signal },
+  )
+  if (
+    stdout.trim().split('\n').some((line) => {
+      const flags = line.split(',')
+      return (
+        !flags.includes('nosymfollow') || (readonly && !flags.includes('ro'))
+      )
+    })
+  ) {
+    throw new Error('Could not restrict the shared volume mount')
+  }
+}
+
+/** Command stdout, or null when StartOS reports the source unavailable. */
+const runOnSharedVolume = (
   effects: T.Effects,
   id: string,
-  readonly: boolean,
-  fn: (run: (command: string[]) => Promise<string>) => Promise<R>,
-): Promise<R | null> =>
-  sdk.SubContainer.withTemp(
+  {
+    readonly,
+    command,
+    mounts = null,
+    abort,
+  }: {
+    readonly: boolean
+    command: string[]
+    mounts?: ReturnType<typeof scratchMount>
+    abort?: AbortSignal
+  },
+): Promise<string | null> => {
+  const lifetime = new AbortController()
+  effects.onLeaveContext(() => lifetime.abort())
+  const signal = abort
+    ? AbortSignal.any([abort, lifetime.signal])
+    : lifetime.signal
+  return sdk.SubContainer.withTemp(
     effects,
     { imageId: 'vintage-story' },
-    sdk.Mounts.of().mountVolume({
-      volume: sdk.volumes.main,
-      subpath: null,
-      mountpoint: dataMount,
-      readonly: false,
-    }),
+    mounts,
     'shared-volume',
     async (sub) => {
+      signal.throwIfAborted()
       const outcome = await sub.tryMountSharedVolume({
         id,
         mountpoint: sharedMount,
@@ -382,99 +458,147 @@ export const withSharedVolume = <R>(
         readonly,
       })
       if (outcome.kind === 'unavailable') return null
-      return fn(async (command) =>
-        String(
-          (await sub.execFail(command, { user: 'root', timeout: null })).stdout,
-        ),
-      )
+      signal.throwIfAborted()
+      await restrictSharedMount(sub.subpath(sharedMount), readonly, signal)
+      const { stdout } = await sub.execFail(command, {
+        user: 'root',
+        timeout: null,
+        abort: signal,
+      })
+      return String(stdout)
     },
   )
+}
 
-/** Copies a world file from the main volume into `sharedFolder`. */
-export const saveToSharedVolume = (
+/** Publishes a complete copy without replacing an earlier one. */
+export const saveToSharedVolume = async (
   effects: T.Effects,
   id: string,
   sourceSubpath: string,
   fileName: string,
-) =>
-  withSharedVolume(effects, id, false, (run) =>
-    // Written under a temporary name first: a half-copied file is never
-    // mistaken for a world.
-    run([
+) => {
+  if (fileName.includes('/') || !sharedWorldPath(fileName)) {
+    throw new Error('Invalid shared world filename')
+  }
+  return runOnSharedVolume(effects, id, {
+    readonly: false,
+    mounts: scratchMount(exportsDir, true),
+    command: [
       'sh',
-      '-c',
-      'mkdir -p "$1" && cp "$2" "$1/$3.part" && mv -f "$1/$3.part" "$1/$3"',
+      '-ec',
+      `mkdir -p -- "$1"
+       stage=$(mktemp -d -- "$1/.world-copy.XXXXXXXXXX")
+       trap 'rm -f -- "$stage/copy.part"; rmdir -- "$stage"' EXIT
+       umask 022
+       cat -- "$2" > "$stage/copy.part"
+       mv -nT -- "$stage/copy.part" "$1/$3"
+       test ! -e "$stage/copy.part"`,
       'sh',
       `${sharedMount}/${sharedFolder}`,
-      `${dataMount}/${sourceSubpath}`,
+      `${dataMount}/${basename(sourceSubpath)}`,
       fileName,
-    ]),
-  )
-
-/** Copies a world file from a shared volume into the main volume. */
-export const loadFromSharedVolume = (
-  effects: T.Effects,
-  id: string,
-  relativePath: string,
-  destSubpath: string,
-) =>
-  withSharedVolume(effects, id, true, (run) =>
-    run([
-      'cp',
-      `${sharedMount}/${relativePath}`,
-      `${dataMount}/${destSubpath}`,
-    ]),
-  )
-
-/**
- * The .vcdbs files on the granted shared volumes, up to three folders deep,
- * keyed for a select field (see `parseSharedFileKey`). Offline or unreadable
- * volumes are skipped.
- */
-export const listSharedWorldFiles = async (effects: T.Effects) => {
-  const files: Record<string, string> = {}
-  for (const grant of await sdk.getSharedVolumes(effects).once()) {
-    if (grant.availability === 'unavailable') continue
-    const found = await withSharedVolume(effects, grant.id, true, (run) =>
-      run([
-        'find',
-        sharedMount,
-        '-maxdepth',
-        '3',
-        '-type',
-        'f',
-        '-name',
-        `*${saveExtension}`,
-        '-not',
-        '-path',
-        '*/.*',
-      ]),
-    ).catch(() => null)
-    for (const line of (found ?? '').split('\n').sort()) {
-      const relativePath = line.slice(sharedMount.length + 1)
-      if (!line.startsWith(`${sharedMount}/`) || !relativePath) continue
-      files[JSON.stringify([grant.id, relativePath])] =
-        `${grant.name}/${relativePath}`
-    }
-  }
-  return files
+    ],
+  })
 }
 
-/** The volume id and path a `listSharedWorldFiles` key names, or null. */
+const sharedWorldPath = (path: string) => {
+  const parts = path.split('/')
+  return (
+    parts.length <= sharedFileDepth &&
+    parts.every((part) => part !== '' && !part.startsWith('.')) &&
+    !path.includes('\0') &&
+    isSave(path)
+  )
+}
+
+/** The volume id and relative path a select key names, or null. */
 export const parseSharedFileKey = (key: string) => {
   try {
-    const [id, relativePath] = JSON.parse(key) as unknown[]
-    if (
-      typeof id !== 'string' ||
-      typeof relativePath !== 'string' ||
-      relativePath.split('/').some((part) => part === '..' || part === '')
-    ) {
-      return null
-    }
-    return { id, relativePath }
+    const pair: unknown = JSON.parse(key)
+    if (!Array.isArray(pair) || pair.length !== 2) return null
+    const [id, relativePath] = pair
+    return typeof id === 'string' &&
+      id !== '' &&
+      typeof relativePath === 'string' &&
+      sharedWorldPath(relativePath)
+      ? { id, relativePath }
+      : null
   } catch {
     return null
   }
+}
+
+/** Stages a shared world in the main volume without writing to the share. */
+export const loadFromSharedVolume = async (
+  effects: T.Effects,
+  selection: string,
+  destSubpath: string,
+) => {
+  const file = parseSharedFileKey(selection)
+  if (!file) throw new Error('Invalid shared world selection')
+  return runOnSharedVolume(effects, file.id, {
+    readonly: true,
+    mounts: scratchMount(uploadsDir, false),
+    command: [
+      'sh',
+      '-ec',
+      'test -f "$1"; cp -- "$1" "$2"',
+      'sh',
+      `${sharedMount}/${file.relativePath}`,
+      `${dataMount}/${basename(destSubpath)}`,
+    ],
+  })
+}
+
+/** Uses only scans that complete within the optional discovery budget. */
+export const listSharedWorldFiles = async (effects: T.Effects) => {
+  const grants = (await sdk.getSharedVolumes(effects).once()).filter(
+    (grant) => grant.availability !== 'unavailable',
+  )
+  const files: [string, string][] = []
+  const abort = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, sharedScanBudgetMs)
+      }),
+      Promise.all(
+        grants.map(async ({ id, name }) => {
+          const found = await runOnSharedVolume(effects, id, {
+            readonly: true,
+            abort: abort.signal,
+            command: [
+              'find',
+              sharedMount,
+              '-maxdepth',
+              String(sharedFileDepth),
+              '-name',
+              '.*',
+              '-prune',
+              '-o',
+              '-type',
+              'f',
+              '-name',
+              `*${saveExtension}`,
+              '-printf',
+              '%P\\0',
+            ],
+          }).catch(() => null)
+          if (found === null || abort.signal.aborted) return
+          for (const path of found.split('\0').slice(0, -1)) {
+            if (sharedWorldPath(path)) {
+              files.push([JSON.stringify([id, path]), `${name}/${path}`])
+            }
+          }
+        }),
+      ),
+    ])
+  } finally {
+    clearTimeout(timer)
+    abort.abort()
+  }
+  return Object.fromEntries(files.sort((a, b) => a[1].localeCompare(b[1])))
 }
 
 /** Creates the package's scratch directories (uploads need their parent). */
