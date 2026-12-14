@@ -3,14 +3,14 @@ import { configureServer } from '../actions/configureServer'
 import { storeJson } from '../fileModels/store.json'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { exportsDir, uploadsDir } from '../worlds'
+import { actionScratchDirs } from '../worlds'
 
 export const initializeService = sdk.setupOnInit(async (effects, kind) => {
   // Seed defaults on every init; existing values are kept by the merge.
   await storeJson.merge(effects, {})
 
   // Each form reserves its own upload path; drop what abandoned forms left.
-  for (const dir of [exportsDir, uploadsDir]) {
+  for (const dir of actionScratchDirs) {
     await rm(sdk.volumes.main.subpath(dir), { recursive: true, force: true })
   }
 

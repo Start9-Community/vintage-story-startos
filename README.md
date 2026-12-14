@@ -220,7 +220,7 @@ Two checks.
 
 ## Backups and Restore
 
-The `main` volume is copied except `start9/server/` (the downloaded game server, `exclude` in `startos/backups.ts`), so a backup holds every world, not only the active one, and not the 320 MB of game files.
+The `main` volume backup includes every saved world, not only the active one. It excludes `start9/server/` (the downloaded game server) and the action scratch directories `start9/exports/` and `start9/uploads/` (`startos/backups.ts`).
 
 StartOS stops the service before a backup; the stop sends `/stop`, so the game writes the world and merges its SQLite journal before the copy starts. The backup therefore holds consistent worlds, the config, player data, mods and logs. A restored instance downloads the game server on its first start (internet needed), then starts with the same active world and the same world list; nothing else is needed. Shared volumes are not part of it: StartOS backs them up separately, and a restored one must be granted again.
 

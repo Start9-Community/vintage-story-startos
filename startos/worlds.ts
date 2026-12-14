@@ -58,6 +58,7 @@ const backupsDir = 'Backups'
 // Package-owned scratch space for files going to or coming from the browser.
 export const exportsDir = 'start9/exports'
 export const uploadsDir = 'start9/uploads'
+export const actionScratchDirs = [exportsDir, uploadsDir] as const
 
 /** An upload path reserved for one form or one shared-volume import. */
 export const newUploadPath = (extension: string) =>
@@ -606,7 +607,7 @@ export const listSharedWorldFiles = async (effects: T.Effects) => {
 
 /** Creates the package's scratch directories (uploads need their parent). */
 export const ensureScratchDirs = async () => {
-  for (const dir of [exportsDir, uploadsDir, savesDir]) {
+  for (const dir of [...actionScratchDirs, savesDir]) {
     await mkdir(sdk.volumes.main.subpath(dir), { recursive: true })
   }
 }
