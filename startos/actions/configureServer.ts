@@ -13,6 +13,7 @@ import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import {
   applyOwnerAccount,
+  logAction,
   playerNamePattern,
   sameName,
   withPlayerChanges,
@@ -297,5 +298,14 @@ export const configureServer = sdk.Action.withInput(
       }),
     )
     await applyOwnerAccount(effects)
+    // The password itself never goes to the logs.
+    logAction(i18n('Configure Server'), {
+      name: input.name.trim(),
+      maxPlayers: input.maxPlayers,
+      pvp: input.pvp,
+      password: !!emptyToNull(input.password),
+      gameVersion: input.gameVersion.selection,
+      owner: ownerName,
+    })
   },
 )

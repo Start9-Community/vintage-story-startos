@@ -4,7 +4,7 @@ import type { T } from '@start9labs/start-sdk'
 import { storeJson } from '../../fileModels/store.json'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
-import { actionError } from '../../utils'
+import { actionError, logAction } from '../../utils'
 import {
   activeWorld,
   copyWorld,
@@ -88,6 +88,10 @@ const copyToSharedVolume = async (
       fileName,
     )
     if (saved === null) return sharedVolumeOffline()
+    logAction(i18n('Copy World'), {
+      world: worldId,
+      to: `${sharedId}:${sharedFolder}/${fileName}`,
+    })
     return {
       version: '1' as const,
       title: i18n('World Copied'),
@@ -153,6 +157,11 @@ export const copyWorldAction = sdk.Action.withInput(
       return worldNotCopied()
     }
 
+    logAction(i18n('Copy World'), {
+      world: source.id,
+      to: input.destination,
+      copy: copyId,
+    })
     if (copyId) {
       await storeJson.merge(effects, {
         worlds: {

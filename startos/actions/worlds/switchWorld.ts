@@ -1,7 +1,7 @@
 import { defaultWorld, storeJson } from '../../fileModels/store.json'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
-import { actionMessage } from '../../utils'
+import { actionMessage, logAction } from '../../utils'
 import {
   activeWorld,
   listWorlds,
@@ -66,6 +66,7 @@ export const switchWorld = sdk.Action.withInput(
           },
         }
     await storeJson.merge(effects, { ...entry, activeWorld: input.world })
+    logAction(i18n('Switch World'), { world: input.world })
     return actionMessage(i18n('World Selected'), worldSelectedMessage())
   },
 )

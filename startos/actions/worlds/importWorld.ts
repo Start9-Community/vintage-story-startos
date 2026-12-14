@@ -3,7 +3,7 @@ import type { T } from '@start9labs/start-sdk'
 import { defaultWorld, storeJson } from '../../fileModels/store.json'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
-import { actionError, actionMessage } from '../../utils'
+import { actionError, actionMessage, logAction } from '../../utils'
 import {
   ensureScratchDirs,
   isSqliteFile,
@@ -117,6 +117,12 @@ export const importWorld = sdk.Action.withInput(
       await storeJson.merge(effects, {
         ...(input.switchNow ? { activeWorld: id } : {}),
         worlds: { [id]: { ...defaultWorld, name, rulesKnown: false } },
+      })
+      logAction(i18n('Import World'), {
+        world: id,
+        name,
+        from: fromShare ? input.source : 'upload',
+        active: input.switchNow,
       })
       return actionMessage(
         i18n('World Imported'),

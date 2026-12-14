@@ -5,6 +5,7 @@ import {
   actionMessage,
   clearOwnerGrants,
   consoleNotReady,
+  logAction,
   missingPlayers,
   playerGrantCommand,
   playerListChanges,
@@ -84,6 +85,11 @@ export const manageWhitelist = sdk.Action.withInput(
         `/serverconfig whitelistmode ${input.enabled ? 'on' : 'off'}`,
       ])
       if (!sent) return consoleNotReady()
+      logAction(i18n('Manage Whitelist'), {
+        enforced: input.enabled,
+        added: toAdd,
+        removed: toRemove,
+      })
 
       await storeJson.merge(effects, { whitelistEnabled: input.enabled })
       await clearOwnerGrants(effects, toRemove, ['whitelist'])

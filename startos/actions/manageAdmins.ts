@@ -6,6 +6,7 @@ import {
   clearOwnerGrants,
   consoleNotReady,
   fallbackRoleCode,
+  logAction,
   missingPlayers,
   playerGrantCommand,
   playerListChanges,
@@ -78,6 +79,7 @@ export const manageAdmins = sdk.Action.withInput(
         ...toRemove.map((name) => `/player ${name} role ${defaultRole}`),
       ])
       if (!sent) return consoleNotReady()
+      logAction(i18n('Manage Admins'), { added: toAdd, removed: toRemove })
       await clearOwnerGrants(effects, toRemove, ['admin'])
 
       const rejected = missingPlayers(toAdd, await readAdmins())

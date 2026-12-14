@@ -65,6 +65,8 @@ You can keep world copies on an external drive or a network share (NAS), where y
 
 If a share is offline or too slow to list, you can still upload a file in **Import World**. Reconnect the share and reopen the form to list its files again. Your StartOS backups of Vintage Story do not include shared volumes: back the volume up on its own.
 
+Vintage Story never deletes anything on a shared volume, so copies pile up in the `vintage-story` folder. To remove old ones, give File Browser **Read/write** access to the same volume and delete them there, or delete them from another computer that can reach the drive or share.
+
 ### Game settings (the **Game** group)
 
 - **Game Rules** — adjust the active world's rules, such as what you lose on death, hunger, creature hostility, temporal storms, and the map. They start from the world's play style. Changing an existing world's rules requires a running server and restarts it. **Time Passes With No Players** applies to the whole server, not just the active world.

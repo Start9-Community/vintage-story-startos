@@ -1,6 +1,10 @@
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { consoleNotReady, runConsoleCommand as sendAndRead } from '../utils'
+import {
+  consoleNotReady,
+  logAction,
+  runConsoleCommand as sendAndRead,
+} from '../utils'
 
 const { InputSpec, Value } = sdk
 
@@ -59,6 +63,10 @@ export const runConsoleCommand = sdk.Action.withInput(
     }
     const reply = await sendAndRead(effects, command)
     if (reply === null) return consoleNotReady()
+    // A password typed in a command stays out of the service logs.
+    logAction(i18n('Run Console Command'), {
+      command: command.replace(/^(\/serverconfig\s+password)\s.*/i, '$1 ***'),
+    })
     return {
       version: '1',
       title: i18n('Server Reply'),

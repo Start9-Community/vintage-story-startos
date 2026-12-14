@@ -33,6 +33,13 @@ export const playerNamePattern = '^[A-Za-z0-9_]{2,32}$'
 // The named pipe assets/start-vintagestory.sh feeds to the server's stdin.
 const consolePath = sdk.volumes.main.subpath('start9/console')
 
+/**
+ * One service-log line per action that changes something, so the logs show
+ * what was done and when. JSON keeps user-typed names on a single line.
+ */
+export const logAction = (action: string, details: Record<string, unknown>) =>
+  console.info(`[${action}] ${JSON.stringify(details)}`)
+
 export const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms))
 

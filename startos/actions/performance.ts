@@ -1,6 +1,7 @@
 import { defaultViewDistance, storeJson } from '../fileModels/store.json'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
+import { logAction } from '../utils'
 
 const { InputSpec, Value } = sdk
 
@@ -53,5 +54,6 @@ export const performance = sdk.Action.withInput(
       .once()) ?? {},
   async ({ effects, input }) => {
     await storeJson.merge(effects, { performance: input })
+    logAction(i18n('Performance'), input)
   },
 )
