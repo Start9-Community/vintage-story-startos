@@ -63,10 +63,7 @@ export const runConsoleCommand = sdk.Action.withInput(
     }
     const reply = await sendAndRead(effects, command)
     if (reply === null) return consoleNotReady()
-    // A password typed in a command stays out of the service logs.
-    logAction(i18n('Run Console Command'), {
-      command: command.replace(/^(\/serverconfig\s+password)\s.*/i, '$1 ***'),
-    })
+    logAction(i18n('Run Console Command'), { sent: true })
     return {
       version: '1',
       title: i18n('Server Reply'),

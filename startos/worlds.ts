@@ -474,7 +474,7 @@ const runOnSharedVolume = (
   )
 }
 
-/** Publishes a complete copy without replacing an earlier one. */
+/** Publishes a complete copy without replacing or pruning retained copies. */
 export const saveToSharedVolume = async (
   effects: T.Effects,
   id: string,

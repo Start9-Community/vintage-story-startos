@@ -157,11 +157,6 @@ export const copyWorldAction = sdk.Action.withInput(
       return worldNotCopied()
     }
 
-    logAction(i18n('Copy World'), {
-      world: source.id,
-      to: input.destination,
-      copy: copyId,
-    })
     if (copyId) {
       await storeJson.merge(effects, {
         worlds: {
@@ -173,7 +168,21 @@ export const copyWorldAction = sdk.Action.withInput(
       })
     }
 
-    if (input.destination === 'server') {
+    const download =
+      input.destination === 'server'
+        ? null
+        : await sdk.prepareDownload(effects, {
+            volume: 'main',
+            path: copyPath,
+            mime: 'application/octet-stream',
+            filename: `${source.id}-${fileStamp()}${saveExtension}`,
+          })
+    logAction(i18n('Copy World'), {
+      world: source.id,
+      to: input.destination,
+      copy: copyId,
+    })
+    if (download === null) {
       return {
         version: '1',
         title: i18n('World Copied'),
@@ -183,12 +192,6 @@ export const copyWorldAction = sdk.Action.withInput(
         result: null,
       }
     }
-    const download = await sdk.prepareDownload(effects, {
-      volume: 'main',
-      path: copyPath,
-      mime: 'application/octet-stream',
-      filename: `${source.id}-${fileStamp()}${saveExtension}`,
-    })
     return {
       version: '1',
       title: i18n('World Copied'),

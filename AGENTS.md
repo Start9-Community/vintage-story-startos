@@ -15,4 +15,4 @@ bare clone with no workspace, the full guide is at <https://docs.start9.com/pack
 - Grant Configure Server's account only the pending permissions. The game must resolve the account to a player id; never edit its player files directly.
 - Use `copyWorld` (`startos/worlds.ts`) rather than copying a `.vcdbs` directly; selecting another world does not release the game's open save.
 - Never bake the game server into the image or commit it to the repo, however much faster it would make the first start: the package carries no Anego Studios files on purpose, so it redistributes nothing. `install-vintagestory` downloads the server from Anego's CDN on start.
-- A new action that changes something calls `logAction` (`startos/utils.ts`) once it has succeeded, with what it did as data. Never pass a password or the text of a secret: the service logs are shown to anyone who can open them.
+- Use `logAction` (`startos/utils.ts`) once per action after applying or submitting a change. Log unconfirmed changes as requests. Keep secrets, raw console input, and replies out of service logs.
