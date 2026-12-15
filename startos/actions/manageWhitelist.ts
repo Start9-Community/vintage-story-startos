@@ -5,6 +5,7 @@ import {
   actionMessage,
   clearOwnerGrants,
   consoleNotReady,
+  logAction,
   missingPlayers,
   playerGrantCommand,
   playerListChanges,
@@ -77,18 +78,23 @@ export const manageWhitelist = sdk.Action.withInput(
   async ({ effects, input }) =>
     withPlayerChanges(async () => {
       const current = await readWhitelistedPlayers()
-      const { toAdd, toRemove } = playerListChanges(current, input.players)
+      const requested = playerListChanges(current, input.players)
+      const { toAdd, toRemove } = requested
       const sent = await sendConsoleCommands(effects, [
         ...toAdd.map((name) => playerGrantCommand('whitelist', name)),
         ...toRemove.map((name) => `/whitelist remove ${name}`),
         `/serverconfig whitelistmode ${input.enabled ? 'on' : 'off'}`,
       ])
       if (!sent) return consoleNotReady()
-
       await storeJson.merge(effects, { whitelistEnabled: input.enabled })
       await clearOwnerGrants(effects, toRemove, ['whitelist'])
 
       const rejected = missingPlayers(toAdd, await readWhitelistedPlayers())
+      logAction(i18n('Manage Whitelist'), {
+        whitelistEnabled: input.enabled,
+        requested,
+        unconfirmedAdds: rejected,
+      })
       if (rejected.length) {
         return unresolvedPlayers(i18n('Some Players Were Not Added'), rejected)
       }

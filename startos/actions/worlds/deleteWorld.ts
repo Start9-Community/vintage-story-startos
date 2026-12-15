@@ -1,7 +1,7 @@
 import { storeJson } from '../../fileModels/store.json'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
-import { actionError, actionMessage } from '../../utils'
+import { actionError, actionMessage, logAction } from '../../utils'
 import {
   deleteWorldFiles,
   hasInactiveWorld,
@@ -98,6 +98,7 @@ export const deleteWorld = sdk.Action.withInput(
       const { [input.world]: _removed, ...worlds } = current.worlds
       return { ...current, worlds }
     })
+    logAction(i18n('Delete World'), { world: input.world })
     return actionMessage(
       i18n('World Deleted'),
       i18n('The world and its files are gone.'),

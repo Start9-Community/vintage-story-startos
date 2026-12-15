@@ -12,6 +12,9 @@ export const manifest = setupManifest({
   donationUrl: null,
   description: { short, long },
   volumes: ['main'],
+  // Lets users grant drives or network shares, for world copies (Copy World,
+  // Import World).
+  sharedVolumes: true,
   images: {
     'vintage-story': {
       // Built from ./Dockerfile: Microsoft's .NET runtime plus the official

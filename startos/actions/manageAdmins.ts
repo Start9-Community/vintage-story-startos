@@ -6,6 +6,7 @@ import {
   clearOwnerGrants,
   consoleNotReady,
   fallbackRoleCode,
+  logAction,
   missingPlayers,
   playerGrantCommand,
   playerListChanges,
@@ -62,7 +63,8 @@ export const manageAdmins = sdk.Action.withInput(
   async ({ effects, input }) =>
     withPlayerChanges(async () => {
       const current = await readAdmins()
-      const { toAdd, toRemove } = playerListChanges(current, input.admins)
+      const requested = playerListChanges(current, input.admins)
+      const { toAdd, toRemove } = requested
       const saved = actionMessage(
         i18n('Admins Saved'),
         i18n('The players listed have admin rights in game.'),
@@ -81,6 +83,7 @@ export const manageAdmins = sdk.Action.withInput(
       await clearOwnerGrants(effects, toRemove, ['admin'])
 
       const rejected = missingPlayers(toAdd, await readAdmins())
+      logAction(i18n('Manage Admins'), { requested, unconfirmedAdds: rejected })
       if (rejected.length) {
         return unresolvedPlayers(
           i18n('Some Players Were Not Made Admin'),

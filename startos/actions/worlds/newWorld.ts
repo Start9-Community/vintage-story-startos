@@ -6,7 +6,7 @@ import {
 } from '../../gameRules'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
-import { actionMessage } from '../../utils'
+import { actionMessage, logAction } from '../../utils'
 import { newWorldId, worldSelectedMessage } from '../../worlds'
 import { emptyToNull } from '../configureServer'
 
@@ -96,6 +96,12 @@ export const newWorld = sdk.Action.withInput(
           rulesKnown: true,
         },
       },
+    })
+    logAction(i18n('New World'), {
+      world: id,
+      name,
+      playStyle: style,
+      active: input.switchNow,
     })
     return actionMessage(
       i18n('World Created'),

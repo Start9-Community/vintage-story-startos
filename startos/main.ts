@@ -124,7 +124,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
     effects,
     { imageId: 'vintage-story' },
     sdk.Mounts.of().mountVolume({
-      volumeId: 'main',
+      volume: sdk.volumes.main,
       subpath: null,
       mountpoint: dataMount,
       readonly: false,

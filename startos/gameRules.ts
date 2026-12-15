@@ -24,7 +24,7 @@ import {
   storeJson,
 } from './fileModels/store.json'
 import { i18n } from './i18n'
-import { actionError, sendConsoleCommands } from './utils'
+import { actionError, logAction, sendConsoleCommands } from './utils'
 import { activeWorld, worldFileExistsFor, worldGamePath } from './worlds'
 import { playStyles, worldRules } from './worldConfigCatalog'
 
@@ -205,6 +205,7 @@ export const saveGameRules = async (
       },
     }
   })
+  logAction(i18n('Game Rules'), { world: id, playStyle: style, rules })
   return null
 }
 
