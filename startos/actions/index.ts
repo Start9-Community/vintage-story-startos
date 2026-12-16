@@ -11,6 +11,7 @@ import { copyWorldAction } from './worlds/copyWorld'
 import { deleteWorld } from './worlds/deleteWorld'
 import { importWorld } from './worlds/importWorld'
 import { newWorld } from './worlds/newWorld'
+import { scheduleCopies } from './worlds/scheduleCopies'
 import { switchWorld } from './worlds/switchWorld'
 
 export const actions = sdk.Actions.of()
@@ -20,6 +21,7 @@ export const actions = sdk.Actions.of()
   .addAction(switchWorld)
   .addAction(newWorld)
   .addAction(copyWorldAction)
+  .addAction(scheduleCopies)
   .addAction(importWorld)
   .addAction(deleteWorld)
   // Game
