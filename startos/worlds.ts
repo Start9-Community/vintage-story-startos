@@ -31,7 +31,8 @@ import {
 } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { promisify } from 'node:util'
-import { type T, utils } from '@start9labs/start-sdk'
+import { setTimeout as wait } from 'node:timers/promises'
+import { type healthFns, type T, utils } from '@start9labs/start-sdk'
 import { appliedSavePath } from './fileModels/serverconfig.json'
 import {
   defaultWorld,
@@ -45,6 +46,7 @@ import { sdk } from './sdk'
 import {
   actionError,
   consoleHasReader,
+  logAction,
   dataMount,
   mainLogSize,
   readMainLogSince,
@@ -240,7 +242,7 @@ export const formatSize = (bytes: number) =>
     ? `${(bytes / 1024 ** 3).toFixed(1)} GB`
     : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`
 
-const formatDate = (date: Date | null) =>
+export const formatDate = (date: Date | null) =>
   date ? date.toISOString().slice(0, 16).replace('T', ' ') : ''
 
 /** One line per world, for selects and summaries. */
@@ -474,14 +476,38 @@ const runOnSharedVolume = (
   )
 }
 
-/** Publishes a complete copy without replacing or pruning retained copies. */
+/**
+ * Saves `$2` as `$1/$3` through a hidden partial file, never replacing a file.
+ * With `$4` > 0, then deletes all but the `$4` newest files of `$1` (the new
+ * one included) whose whole name matches the extended regex `$5`.
+ */
+export const sharedSaveScript = `mkdir -p -- "$1"
+stage=$(mktemp -d -- "$1/.world-copy.XXXXXXXXXX")
+trap 'rm -f -- "$stage/copy.part"; rmdir -- "$stage"' EXIT
+umask 022
+cat -- "$2" > "$stage/copy.part"
+mv -nT -- "$stage/copy.part" "$1/$3"
+test ! -e "$stage/copy.part"
+[ "$4" -gt 0 ] || exit 0
+find "$1" -mindepth 1 -maxdepth 1 -type f -printf '%f\\n' |
+  grep -xE -- "$5" | grep -vxF -- "$3" | sort -r | tail -n +"$4" |
+  while IFS= read -r old; do rm -f -- "$1/$old"; done`
+
+/**
+ * Publishes a complete copy without replacing retained copies. Only `prune`
+ * deletes, and only names matching its pattern in `folder`.
+ */
 export const saveToSharedVolume = async (
   effects: T.Effects,
   id: string,
   sourceSubpath: string,
   fileName: string,
+  {
+    folder = sharedFolder,
+    prune = null,
+  }: { folder?: string; prune?: { keep: number; pattern: string } | null } = {},
 ) => {
-  if (fileName.includes('/') || !sharedWorldPath(fileName)) {
+  if (fileName.includes('/') || !sharedWorldPath(`${folder}/${fileName}`)) {
     throw new Error('Invalid shared world filename')
   }
   return runOnSharedVolume(effects, id, {
@@ -490,17 +516,13 @@ export const saveToSharedVolume = async (
     command: [
       'sh',
       '-ec',
-      `mkdir -p -- "$1"
-       stage=$(mktemp -d -- "$1/.world-copy.XXXXXXXXXX")
-       trap 'rm -f -- "$stage/copy.part"; rmdir -- "$stage"' EXIT
-       umask 022
-       cat -- "$2" > "$stage/copy.part"
-       mv -nT -- "$stage/copy.part" "$1/$3"
-       test ! -e "$stage/copy.part"`,
+      sharedSaveScript,
       'sh',
-      `${sharedMount}/${sharedFolder}`,
+      `${sharedMount}/${folder}`,
       `${dataMount}/${basename(sourceSubpath)}`,
       fileName,
+      String(prune?.keep ?? 0),
+      prune?.pattern ?? '',
     ],
   })
 }
@@ -610,4 +632,176 @@ export const ensureScratchDirs = async () => {
   for (const dir of [...actionScratchDirs, savesDir]) {
     await mkdir(sdk.volumes.main.subpath(dir), { recursive: true })
   }
+}
+
+/** UTC minute, file-safe: 2026-12-16-09-30. */
+export const fileStamp = () =>
+  new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')
+
+/** A shared copy's name; the random part only avoids a refused copy. */
+export const sharedCopyName = (worldId: string) =>
+  `${worldId}-${fileStamp()}-${randomUUID().slice(0, 8)}${saveExtension}`
+
+export const scheduledFolder = `${sharedFolder}/scheduled`
+
+/** Matches only `sharedCopyName(worldId)` names, as an extended regex. */
+export const scheduledCopyPattern = (worldId: string) =>
+  `${worldId.replace(/[.[\]()*+?{}|^$\\]/g, '\\$&')}-[0-9]{4}(-[0-9]{2}){4}-[0-9a-f]{8}\\${saveExtension}`
+
+type HealthResult = healthFns.HealthCheckResult
+
+// The last run's outcome since this start; null until a run.
+let lastScheduledRun: HealthResult | null = null
+// Set when that run failed on a volume StartOS reported unusable.
+let clearsWhenVolumeUsable = false
+
+const volumeUsable = async (effects: T.Effects, volumeId: string) => {
+  const grant = (await sdk.getSharedVolumes(effects).once()).find(
+    (v) => v.id === volumeId,
+  )
+  return !!grant && !grant.readonly && grant.availability === 'available'
+}
+
+const scheduledSettings = () =>
+  storeJson.read((store) => store.scheduledCopies).once()
+
+/** Epoch (always due) before a first run or for an unreadable time. */
+const nextRunAt = (settings: StoreSettings['scheduledCopies']) => {
+  const last = Date.parse(settings.lastRunAt ?? '')
+  return new Date(
+    Number.isNaN(last) ? 0 : last + settings.intervalHours * 3_600_000,
+  )
+}
+
+const scheduleNote = (date: Date) =>
+  `${i18n('Next copy around')} ${formatDate(date)} UTC.`
+
+/** The scheduled-copies daemon's health check. */
+export const scheduledCopiesHealth = async (
+  effects: T.Effects,
+): Promise<HealthResult> => {
+  const settings = await scheduledSettings()
+  if (!settings?.volume) {
+    return {
+      result: 'disabled',
+      message: i18n('Off. Turn them on with Schedule World Copies.'),
+    }
+  }
+  const next = scheduleNote(
+    new Date(Math.max(nextRunAt(settings).getTime(), Date.now())),
+  )
+  // The skipped run stays skipped; only the stale error is cleared.
+  if (
+    lastScheduledRun?.result === 'failure' &&
+    clearsWhenVolumeUsable &&
+    (await volumeUsable(effects, settings.volume))
+  ) {
+    return {
+      result: 'success',
+      message: `${i18n('The shared volume is usable again. Save Schedule World Copies to copy now.')} ${next}`,
+    }
+  }
+  return lastScheduledRun ?? { result: 'success', message: next }
+}
+
+const copyActiveWorldTo = async (
+  effects: T.Effects,
+  volumeId: string,
+  keep: number,
+  next: string,
+): Promise<HealthResult> => {
+  const failure = (message: string, clears = false): HealthResult => {
+    clearsWhenVolumeUsable = clears
+    return { result: 'failure', message: `${message} ${next}` }
+  }
+  const grant = (await sdk.getSharedVolumes(effects).once()).find(
+    (v) => v.id === volumeId,
+  )
+  if (!grant || grant.readonly) {
+    return failure(
+      i18n(
+        'The chosen shared volume no longer has read/write access. Grant it on the Shared Volumes page, or choose another in Schedule World Copies.',
+      ),
+      true,
+    )
+  }
+  const { id: worldId } = await activeWorld()
+  const copyPath = `${exportsDir}/${randomUUID()}${saveExtension}`
+  const fileName = sharedCopyName(worldId)
+  try {
+    await ensureScratchDirs()
+    if (!(await copyWorld(effects, worldId, copyPath))) {
+      return failure(
+        i18n('The game did not finish its copy of the world in time.'),
+      )
+    }
+    const saved = await saveToSharedVolume(
+      effects,
+      volumeId,
+      copyPath,
+      fileName,
+      {
+        folder: scheduledFolder,
+        prune: { keep, pattern: scheduledCopyPattern(worldId) },
+      },
+    )
+    if (saved === null) {
+      return failure(
+        i18n(
+          'The shared volume could not be reached. Check that its drive or network share is connected.',
+        ),
+        !(await volumeUsable(effects, volumeId)),
+      )
+    }
+    const to = `${grant.name}/${scheduledFolder}/${fileName}`
+    logAction(i18n('Scheduled Copies'), { world: worldId, to })
+    return { result: 'success', message: `${i18n('Saved to')} ${to}. ${next}` }
+  } catch (error) {
+    return failure(String(error))
+  } finally {
+    await rm(sdk.volumes.main.subpath(copyPath), { force: true })
+  }
+}
+
+/** Starts a scheduled copy when one is due; never throws. */
+export const scheduledCopyTick = async (
+  effects: T.Effects,
+  now = new Date(),
+) => {
+  try {
+    const settings = await scheduledSettings()
+    if (!settings?.volume) {
+      lastScheduledRun = null
+      return
+    }
+    if (nextRunAt(settings) > now) return
+    clearsWhenVolumeUsable = false
+    // Recorded first, so a failed run is skipped rather than retried.
+    await storeJson.merge(effects, {
+      scheduledCopies: { lastRunAt: now.toISOString() },
+    })
+    const next = scheduleNote(
+      nextRunAt({ ...settings, lastRunAt: now.toISOString() }),
+    )
+    lastScheduledRun = await copyActiveWorldTo(
+      effects,
+      settings.volume,
+      settings.keep,
+      next,
+    )
+  } catch (error) {
+    lastScheduledRun = { result: 'failure', message: String(error) }
+  }
+}
+
+/** The scheduled-copies daemon: checks once a minute until stopped. */
+export const runScheduledCopies = async (
+  effects: T.Effects,
+  signal: AbortSignal,
+) => {
+  while (!signal.aborted) {
+    await scheduledCopyTick(effects)
+    await wait(60_000, undefined, { signal }).catch(() => {})
+  }
+  return null
 }

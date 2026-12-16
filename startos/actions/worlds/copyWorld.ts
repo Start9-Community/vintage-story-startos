@@ -10,10 +10,12 @@ import {
   copyWorld,
   ensureScratchDirs,
   exportsDir,
+  fileStamp,
   listWorlds,
   newWorldId,
   saveExtension,
   saveToSharedVolume,
+  sharedCopyName,
   sharedFolder,
   sharedVolumeOffline,
   worldLabel,
@@ -60,7 +62,6 @@ const inputSpec = async ({ effects }: { effects: T.Effects }) => {
 }
 
 const stamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ')
-const fileStamp = () => stamp().replace(/[ :]/g, '-')
 
 const worldNotCopied = () =>
   actionError(
@@ -75,10 +76,8 @@ const copyToSharedVolume = async (
   sharedId: string,
   worldId: string,
 ) => {
-  const copyToken = randomUUID()
-  const copyPath = `${exportsDir}/${copyToken}${saveExtension}`
-  // Uniqueness only avoids a refused copy: saveToSharedVolume never overwrites.
-  const fileName = `${worldId}-${fileStamp()}-${copyToken.slice(0, 8)}${saveExtension}`
+  const copyPath = `${exportsDir}/${randomUUID()}${saveExtension}`
+  const fileName = sharedCopyName(worldId)
   try {
     if (!(await copyWorld(effects, worldId, copyPath))) return worldNotCopied()
     const saved = await saveToSharedVolume(

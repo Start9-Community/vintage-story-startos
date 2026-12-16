@@ -97,6 +97,25 @@ const ownerSchema = z
   })
   .catch({ name: null, pending: [] })
 
+export const defaultCopyIntervalHours = 24
+export const defaultCopiesKept = 7
+
+/** Copies of the active world to a shared volume; off while `volume` is null. */
+const scheduledCopiesSchema = z
+  .looseObject({
+    volume: z.string().nullable().catch(null),
+    intervalHours: z.number().int().min(1).catch(defaultCopyIntervalHours),
+    keep: z.number().int().min(1).catch(defaultCopiesKept),
+    // When the last run started, copied or not; null makes the next run due.
+    lastRunAt: z.string().nullable().catch(null),
+  })
+  .catch({
+    volume: null,
+    intervalHours: defaultCopyIntervalHours,
+    keep: defaultCopiesKept,
+    lastRunAt: null,
+  })
+
 const storeSchema = z.looseObject({
   // Written by Configure Server; a change restarts the server.
   server: serverSchema,
@@ -115,6 +134,9 @@ const storeSchema = z.looseObject({
   worlds: z
     .record(z.string(), worldSchema)
     .catch({ [firstWorldId]: defaultWorld }),
+  // Written by Schedule World Copies and the scheduled-copies daemon; applied
+  // live, without a restart.
+  scheduledCopies: scheduledCopiesSchema,
 })
 
 export type StoreSettings = z.infer<typeof storeSchema>

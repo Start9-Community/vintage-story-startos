@@ -82,7 +82,7 @@ Package-owned files inside it:
 - `start9/exports/` — files being handed to the browser (**Copy World** downloads) or to a shared volume; StartOS deletes each download once delivered, and the shared-volume action removes its local staging file after each attempt.
 - `start9/uploads/` — files arriving from the browser or a shared volume (**Import World**, a rules file for **Game Rules (JSON)**); each import has its own staging file. Both folders are emptied whenever StartOS initializes the service (install, update, restore, server reboot), which drops uploads from abandoned forms.
 
-**Shared volumes.** The game never mounts shared drives or network shares. **Copy World** and **Import World** use temporary `shared-volume` subcontainers, with the granted volume at `/mnt/shared` and only the needed scratch directory at `/data` during a transfer. Neither action follows symlinks on a shared volume. Copy World prepares a hidden partial file and renames it into `vintage-story/` when complete, without replacing older copies. The package keeps completed shared copies until the user removes them with File Browser or from another computer. Import World lists `.vcdbs` files up to three folders deep, skips hidden paths and reads volumes read-only. Discovery omits volumes whose scan does not complete within ten seconds; browser upload remains available. If StartOS reports the selected source unavailable on submission, the action returns "Shared Volume Offline" without affecting the game.
+**Shared volumes.** The game never mounts shared drives or network shares. **Copy World** and **Import World** use temporary `shared-volume` subcontainers, with the granted volume at `/mnt/shared` and only the needed scratch directory at `/data` during a transfer. Neither action follows symlinks on a shared volume. Copy World prepares a hidden partial file and renames it into `vintage-story/` when complete, without replacing older copies. The package keeps completed shared copies until the user removes them with File Browser or from another computer. Import World lists `.vcdbs` files up to three folders deep, skips hidden paths and reads volumes read-only. Discovery omits volumes whose scan does not complete within ten seconds; browser upload remains available. If StartOS reports the selected source unavailable on submission, the action returns "Shared Volume Offline" without affecting the game. The `scheduled-copies` daemon (see **Schedule World Copies**) writes the same way into `vintage-story/scheduled/`, and is the only code that deletes on a shared volume.
 
 **Worlds.** Each world is one SQLite file, `Saves/<id>.vcdbs`, where `<id>` is a lower-case, dash-separated name the package derives from the world's display name (`default` for the first world, the game's own default file name). The server runs one world. `activeWorld` selects the save for the next start; `WorldConfig.SaveFileLocation` holds the save applied to the game. During a switch these can differ until the old game process exits. While the server runs, the game also keeps `<file>-wal` and `<file>-shm` journal files next to the active world; a clean stop folds them back in. A `Saves/*.vcdbs` file copied in by hand appears in the world list too.
 
@@ -102,9 +102,10 @@ The package keeps its own settings in `store.json` and copies them into the game
 - `performance` (`viewDistance`, `reducedThreads`, `passTimeWhenEmpty`) — `viewDistance` and `reducedThreads` written by **Performance**, `passTimeWhenEmpty` by **Game Rules**;
 - `gameVersion` — `{ mode, version }`, `mode` being `package` (the default), `latest` or `pinned` (with `version`); written by **Configure Server**. Passed to `install-vintagestory` as a version or `latest`;
 - `activeWorld` — the id of the world the server runs; written by **Switch World**, and by **New World** / **Import World** with _Play It Now_;
+- `scheduledCopies` — `volume` (a shared volume id, or `null` for off), `intervalHours`, `keep`, and `lastRunAt` (when the last scheduled run started, copied or not); written by **Schedule World Copies**, and `lastRunAt` by the `scheduled-copies` daemon;
 - `worlds` — one entry per world id: `name`, `seed`, `game` (`playStyle`, and `rules`: only the world rules that differ from the play style's own values) and `rulesKnown`. **Configure Server** writes the active world's `name`, `seed` and preset before the world exists. **Game Rules** and **Game Rules (JSON)** write its rules. The Worlds actions manage the other entries. `rulesKnown` is `false` for a world the package did not create (imported, or found on disk): its real seed and rules live in the file and the package does not claim to know them.
 
-`main` watches `server`, `performance`, `gameVersion`, `activeWorld` and the active world's entry, so a change to any of them restarts the game; a change to `whitelistEnabled` or to another world's entry does not.
+`main` watches `server`, `performance`, `gameVersion`, `activeWorld` and the active world's entry, so a change to any of them restarts the game; a change to `whitelistEnabled`, `scheduledCopies` or another world's entry does not.
 
 **`startos/worldConfigCatalog.ts`** is not a file on the volume but the package's copy of the game's world-rule catalog (64 rules with their types, allowed values and defaults, plus the 5 play-style presets), generated from the official server's `Mods/VSSurvivalMod.dll` and `Mods/VSCreativeMod.dll` by `scripts/extract-world-config.py`. Every rule value the package writes or sends is validated against it.
 
@@ -175,6 +176,8 @@ Thirteen actions in five groups (Setup, Worlds, Game, Players, Info). All of the
 
 **Copy World** — copy a generated world, kept _On the server_, _Downloaded_ as a `.vcdbs` file, _Both_, or saved to a _Shared volume_ (one entry per volume granted read/write) as `vintage-story/<id>-<date>-<8 random characters>.vcdbs`. For a running world, the action sends `/genbackup` and looks for `Backup complete!` and a new file in `Backups/` before moving the file into place. The wait ends on a service restart or after a 90-second budget. The game can still leave its own backup in `Backups/` after the action stops waiting. Only a save that is not in use and has no WAL is copied directly. During a switch, Copy World does not copy the departing save until it is released. A world-rule change sent with `/worldconfig` but not yet applied by a restart is not in a hot copy (observed: the copy holds the rule's previous value); **Game Rules** restarts right after sending, so this only concerns `/worldconfig` typed by hand. A copy kept on the server becomes a world of its own, _"<name> (copy <date>)"_, with the original's settings, so going back to it is **Switch World**. A download-only copy is removed once delivered. A shared-volume copy answers "Shared Volume Offline" when the drive or share is unreachable, and "Copy Failed" with the error when writing fails. Fails with "Copy Failed" during startup or a switch, if a hot copy is interrupted or takes too long, or if a raw copy would omit a WAL file. It is not a StartOS backup: StartOS backups already contain every world; this is for named snapshots and for taking a world home.
 
+**Schedule World Copies** — off by default. Pick a shared volume (one entry per volume granted read/write, the chosen volume marked _no read/write access_ once it lost that access, or _Off_), _Hours Between Copies_ (1–168, default 24) and _Copies to Keep_ (1–100, default 7). Saving writes `scheduledCopies` with `lastRunAt: null`, so a running server copies within a minute, and never restarts the game. The `scheduled-copies` daemon starts once **Game Server** is ready and checks once a minute. When a run is due, it records `lastRunAt` first, so a failed run is skipped until the next interval rather than retried. It copies the active world with `copyWorld` (the `/genbackup` hot copy, as **Copy World**) and saves it to `vintage-story/scheduled/<id>-<date>-<8 random characters>.vcdbs`, without replacing a file. It then deletes the oldest files of that folder whose whole name matches the same world's pattern (`<id>-YYYY-MM-DD-HH-MM-<8 hex>.vcdbs`) beyond _Copies to Keep_, counting the new copy and never deleting it. Other worlds' copies, Copy World's files and anything else on the volume are never deleted, so the copies of a world that is no longer active stay until the user removes them. Each successful copy logs `[Scheduled Copies] {"world":…,"to":"<volume name>/vintage-story/scheduled/<file>"}`. Results show in the **Scheduled Copies** health check. A failure (volume revoked or made read-only, share offline, hot copy not finished within 90 seconds, write error) only shows there; the game keeps running. Nothing requires this daemon. A **Copy World** of the same running world at the same moment can make one of the two copies fail. After a restore, volume IDs change: the check fails until the volume is chosen again.
+
 **Import World** — upload a `.vcdbs` file (a **Copy World** download, or a singleplayer world from the game's `Saves` folder), or pick one under _Source_ from the granted shared volumes, under a name of your choice. A shared-volume file is copied to `start9/uploads/` first ("Shared Volume Offline" or "Import Failed" if that fails); choosing _The file uploaded below_ with no file answers "No File Chosen". The file must start with the SQLite 3 header; otherwise it is deleted and the action answers "Not a World File". It is then moved to `Saves/<id>.vcdbs` and gets an entry with `rulesKnown: false`. With _Play It Now_ (on by default) it becomes the active world (restarting a running server). A world from another game version, or one that needs mods this server lacks, may not load: the game's log then says why.
 
 **Delete World** — permanently remove a world that is neither selected nor in use by the departing game: its file, its `-wal`/`-shm` files and its `store.json` entry. The active world is not offered, and the action is disabled ("There is no other world to delete.") while the active world is the only one. The confirmation field must read `DELETE`; anything else answers "Nothing Was Deleted". Answers "World Deleted". There is no undo except a copy made beforehand or a StartOS backup.
@@ -207,16 +210,19 @@ While it is raised the service cannot start. It never returns after it is cleare
 
 ## Health Checks
 
-Two checks.
+Three checks.
 
-| Check           | Probes                                                                                                    | Grace period |
-| --------------- | --------------------------------------------------------------------------------------------------------- | ------------ |
-| **Game Files**  | the `start9/server/status` line written by `install-server`                                               | 10 seconds   |
-| **Game Server** | a listener on port 42420 (`/proc/net`) and the game's `Dedicated Server now running` line in its main log | 5 minutes    |
+| Check                | Probes                                                                                                    | Grace period |
+| -------------------- | --------------------------------------------------------------------------------------------------------- | ------------ |
+| **Game Files**       | the `start9/server/status` line written by `install-server`                                               | 10 seconds   |
+| **Game Server**      | a listener on port 42420 (`/proc/net`) and the game's `Dedicated Server now running` line in its main log | 5 minutes    |
+| **Scheduled Copies** | the last scheduled run since this start, polled within a second of start, then once a minute              | 10 seconds   |
 
 **Game Files** shows from the start of the service: _checking_, then _downloading <version> — <percent> (<MB> / <MB>)_ and _installing <version>_ while a download runs (as loading), then _Vintage Story <version>_ (success). A success can carry a note when the chosen release could not be installed (no connection, unknown release, failed or mismatched download, a release needing a package update, or an older release than the installed one); the installed release still runs in each case. It fails only when no server is installed and none could be downloaded; the message names the cause.
 
 **Game Server** waits for the game port and the current launch's `Dedicated Server now running` log line. The game opens its port before it has loaded the world. Until the line appears, the check reports _The game server is loading the world_ and console actions refuse to send. A `/stop` during loading exits without saving. If startup stalls or fails, check the service logs for the game's `[Server Fatal]` messages.
+
+**Scheduled Copies** waits for **Game Server**. It then reports _disabled_ while copies are off, _success_ with the next copy's time (UTC) before the first run of this start or with the saved file's path after a copy, and _failure_ with the reason and the next try's time after a failed run. A failure on a volume StartOS reports unusable (access lost or made read-only, share unavailable) turns back to _success_ with a note once StartOS reports it available and writable again; the skipped run is not retried, and saving **Schedule World Copies** copies at once.
 
 Actions log changes as `[<action name>] {…}`, with a localized name and JSON details such as a world's ID, a copy's destination, or the rules saved. The player actions record requested changes and unconfirmed additions. Configure Server logs whether a password is set, not its value. Run Console Command records that a command was sent, without logging its text or the reply.
 
@@ -246,7 +252,7 @@ architectures: [x86_64]
 subcontainers: [vintage-story-sub]
 volumes:
   main: /data
-shared_volumes: optional; mounted only by copy-world and import-world, at /mnt/shared
+shared_volumes: optional; mounted only by copy-world, import-world and the scheduled-copies daemon, at /mnt/shared
 file_models:
   - start9/store.json
   - serverconfig.json
@@ -259,6 +265,7 @@ actions:
   - switch-world
   - new-world
   - copy-world
+  - schedule-copies
   - import-world
   - delete-world
   - game-rules
@@ -273,4 +280,5 @@ tasks:
 health_checks:
   - game-files
   - vintage-story
+  - scheduled-copies
 ```

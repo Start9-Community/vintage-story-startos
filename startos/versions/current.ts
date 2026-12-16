@@ -3,18 +3,18 @@ import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 // `<game version>:<package revision>`. Bump the revision for a package-only
 // change; reset it to 0 when the game version changes (see UPDATING.md).
 export const current = VersionInfo.of({
-  version: '1.22.7:4',
+  version: '1.22.7:5',
   releaseNotes: {
     en_US:
-      'Built with start-sdk 5. Copy World can save a world to a drive or network share granted to the service (a shared volume), and Import World can bring one back from it. The game port now forwards UDP as well as TCP, so players send their positions over UDP as the game intends. Requires StartOS 0.4.3.',
+      'New action Schedule World Copies: regularly saves a copy of the world being played to a shared volume, in vintage-story/scheduled, and keeps the most recent ones. Off by default. A Scheduled Copies health check shows each result; a failed copy never stops the game.',
     es_ES:
-      'Compilado con start-sdk 5. Copiar mundo puede guardar un mundo en un disco o recurso de red concedido al servicio (un volumen compartido), e Importar mundo puede traerlo de vuelta. El puerto del juego ahora reenvía UDP además de TCP, así que los jugadores envían sus posiciones por UDP como el juego prevé. Requiere StartOS 0.4.3.',
+      'Nueva acción Programar copias del mundo: guarda con regularidad una copia del mundo en juego en un volumen compartido, en vintage-story/scheduled, y conserva las más recientes. Desactivada por defecto. La comprobación Copias programadas muestra cada resultado; una copia fallida nunca detiene el juego.',
     de_DE:
-      'Mit start-sdk 5 gebaut. Welt kopieren kann eine Welt auf einem Laufwerk oder Netzwerkshare speichern, das dem Dienst freigegeben ist (ein freigegebenes Volume), und Welt importieren holt sie von dort zurück. Der Spielport leitet jetzt neben TCP auch UDP weiter, sodass Spieler ihre Positionen wie vom Spiel vorgesehen über UDP senden. Erfordert StartOS 0.4.3.',
+      'Neue Aktion Weltkopien planen: speichert regelmäßig eine Kopie der gespielten Welt auf einem freigegebenen Volume, in vintage-story/scheduled, und behält die neuesten. Standardmäßig aus. Die Statusprüfung Geplante Kopien zeigt jedes Ergebnis; eine fehlgeschlagene Kopie hält das Spiel nie an.',
     pl_PL:
-      'Zbudowano z start-sdk 5. Kopiuj świat może zapisać świat na dysku lub udziale sieciowym udostępnionym usłudze (wolumin współdzielony), a Importuj świat może go stamtąd przywrócić. Port gry przekazuje teraz UDP oprócz TCP, więc gracze wysyłają swoje pozycje przez UDP, tak jak przewiduje gra. Wymaga StartOS 0.4.3.',
+      'Nowa akcja Planuj kopie świata: regularnie zapisuje kopię granego świata na woluminie współdzielonym, w vintage-story/scheduled, i zachowuje najnowsze. Domyślnie wyłączona. Kontrola Zaplanowane kopie pokazuje każdy wynik; nieudana kopia nigdy nie zatrzymuje gry.',
     fr_FR:
-      "Construit avec start-sdk 5. Copier un monde peut enregistrer un monde sur un disque ou un partage réseau accordé au service (un volume partagé), et Importer un monde peut l'y reprendre. Le port du jeu transmet maintenant l'UDP en plus du TCP : les joueurs envoient leurs positions en UDP, comme le jeu le prévoit. Nécessite StartOS 0.4.3.",
+      "Nouvelle action Programmer des copies du monde : enregistre régulièrement une copie du monde en cours sur un volume partagé, dans vintage-story/scheduled, et garde les plus récentes. Désactivée par défaut. Le contrôle Copies programmées affiche chaque résultat ; une copie ratée n'arrête jamais le jeu.",
   },
   migrations: {
     up: async () => {},

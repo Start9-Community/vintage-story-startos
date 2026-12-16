@@ -19,7 +19,13 @@ import {
   serverSubpath,
   wantedGameVersion,
 } from './utils'
-import { activeWorldIn, worldFileExistsFor, worldGamePath } from './worlds'
+import {
+  activeWorldIn,
+  runScheduledCopies,
+  scheduledCopiesHealth,
+  worldFileExistsFor,
+  worldGamePath,
+} from './worlds'
 
 // First boot generates the spawn area before the port opens.
 const firstStartGracePeriod = 300_000
@@ -89,7 +95,7 @@ export const applyServerConfig = async (
  * waiting for the one named in its `requires`:
  *
  *   install-server → generate-config → apply-config → chown → vintage-story (the game)
- *   → apply-owner (once the world is loaded)
+ *   → apply-owner and scheduled-copies (once the world is loaded)
  *
  * The first four are oneshots: they run to completion on every start, so each
  * is written to be safe to repeat. A "Game Files" health check shows what
@@ -223,6 +229,19 @@ export const main = sdk.setupMain(async ({ effects }) => {
             await applyOwnerAccount(effects)
             return null
           },
+        },
+        requires: ['vintage-story'],
+      })
+      // Off unless set up with Schedule World Copies. Nothing requires it, so
+      // a failed or skipped copy only shows in its own health check.
+      .addDaemon('scheduled-copies', {
+        subcontainer: null,
+        exec: { fn: (_, abort) => runScheduledCopies(effects, abort) },
+        ready: {
+          display: i18n('Scheduled Copies'),
+          fn: () => scheduledCopiesHealth(effects),
+          // Each failing poll is logged: poll once a minute, like the daemon, after a first quick check.
+          trigger: sdk.trigger.statusTrigger(60_000, { starting: 1_000 }),
         },
         requires: ['vintage-story'],
       })
