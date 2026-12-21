@@ -3,18 +3,18 @@ import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 // `<game version>:<package revision>`. Bump the revision for a package-only
 // change; reset it to 0 when the game version changes (see UPDATING.md).
 export const current = VersionInfo.of({
-  version: '1.22.7:4',
+  version: '1.22.8:0',
   releaseNotes: {
     en_US:
-      'Built with start-sdk 5. Copy World can save a world to a drive or network share granted to the service (a shared volume), and Import World can bring one back from it. The game port now forwards UDP as well as TCP, so players send their positions over UDP as the game intends. Requires StartOS 0.4.3.',
+      "Installs Vintage Story 1.22.8 by default: Anego Studios rates the vulnerability it fixes as high severity, so update both the server and every player's game, which must be 1.22.8 to join. A server set to a specific release in Configure Server keeps that release. The .NET runtime is updated to 10.0.16.",
     es_ES:
-      'Compilado con start-sdk 5. Copiar mundo puede guardar un mundo en un disco o recurso de red concedido al servicio (un volumen compartido), e Importar mundo puede traerlo de vuelta. El puerto del juego ahora reenvía UDP además de TCP, así que los jugadores envían sus posiciones por UDP como el juego prevé. Requiere StartOS 0.4.3.',
+      'Instala Vintage Story 1.22.8 por defecto: Anego Studios califica de gravedad alta la vulnerabilidad que corrige, así que actualiza el servidor y el juego de cada jugador, que debe ser 1.22.8 para entrar. Un servidor configurado con una versión concreta en Configurar servidor conserva esa versión. El entorno .NET se actualiza a 10.0.16.',
     de_DE:
-      'Mit start-sdk 5 gebaut. Welt kopieren kann eine Welt auf einem Laufwerk oder Netzwerkshare speichern, das dem Dienst freigegeben ist (ein freigegebenes Volume), und Welt importieren holt sie von dort zurück. Der Spielport leitet jetzt neben TCP auch UDP weiter, sodass Spieler ihre Positionen wie vom Spiel vorgesehen über UDP senden. Erfordert StartOS 0.4.3.',
+      'Installiert standardmäßig Vintage Story 1.22.8: Anego Studios stuft die behobene Sicherheitslücke als schwerwiegend ein. Aktualisiere daher den Server und das Spiel jedes Spielers, das zum Beitreten 1.22.8 sein muss. Ein Server, der unter Server konfigurieren auf eine bestimmte Version festgelegt ist, behält diese Version. Die .NET-Laufzeit wird auf 10.0.16 aktualisiert.',
     pl_PL:
-      'Zbudowano z start-sdk 5. Kopiuj świat może zapisać świat na dysku lub udziale sieciowym udostępnionym usłudze (wolumin współdzielony), a Importuj świat może go stamtąd przywrócić. Port gry przekazuje teraz UDP oprócz TCP, więc gracze wysyłają swoje pozycje przez UDP, tak jak przewiduje gra. Wymaga StartOS 0.4.3.',
+      'Domyślnie instaluje Vintage Story 1.22.8: Anego Studios ocenia naprawioną lukę jako poważną, więc zaktualizuj serwer i grę każdego gracza, która do dołączenia musi być w wersji 1.22.8. Serwer ustawiony na konkretną wersję w Skonfiguruj serwer zachowuje tę wersję. Środowisko .NET zaktualizowano do 10.0.16.',
     fr_FR:
-      "Construit avec start-sdk 5. Copier un monde peut enregistrer un monde sur un disque ou un partage réseau accordé au service (un volume partagé), et Importer un monde peut l'y reprendre. Le port du jeu transmet maintenant l'UDP en plus du TCP : les joueurs envoient leurs positions en UDP, comme le jeu le prévoit. Nécessite StartOS 0.4.3.",
+      "Installe Vintage Story 1.22.8 par défaut : Anego Studios juge grave la faille qu'elle corrige, donc mettez à jour le serveur et le jeu de chaque joueur, qui doit être en 1.22.8 pour se connecter. Un serveur réglé sur une version précise dans Configurer le serveur garde cette version. Le runtime .NET passe en 10.0.16.",
   },
   migrations: {
     up: async () => {},

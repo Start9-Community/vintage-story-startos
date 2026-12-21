@@ -11,7 +11,7 @@ import { sdk } from './sdk'
 // startos/worldConfigCatalog.ts was generated from, and the `<game version>`
 // part of the package version (see UPDATING.md). Configure Server can choose
 // the latest stable release or another one instead.
-export const catalogGameVersion = '1.22.7'
+export const catalogGameVersion = '1.22.8'
 
 // Where assets/install-vintagestory.sh keeps the downloaded server
 // (volume-relative): <version>/ directories, `current` pointing at the one to
